@@ -8,6 +8,9 @@
       fontWeight: '400', color: '#ffffff', align: 'left', opacity: 100, fadeIn: 600, fadeOut: 400,
       letterSpacing: 0, ...extra };
   }
+  function imageOverlay(asset, extra = {}) {
+    return { id: uid(), type: 'image', asset, x: 10, y: 10, width: 30, opacity: 100, fadeIn: 600, fadeOut: 400, ...extra };
+  }
   function scene(name = 'Untitled scene') {
     return { id: uid(), name, loop: null, transition: null, poster: null, overlays: [overlay()] };
   }
@@ -50,22 +53,32 @@
       const overlayIds = new Set();
       return { id: s.id, name: String(s.name || 'Untitled scene').slice(0, 160), loop: s.loop || null, transition: s.transition || null, poster: s.poster || null,
         overlays: (Array.isArray(s.overlays) ? s.overlays : []).slice(0, 50).map(o => {
+          if (!o || (o.type && !['text', 'image'].includes(o.type))) throw new Error('Unsupported layer type in project.');
           const id = typeof o.id === 'string' && !overlayIds.has(o.id) ? o.id : uid(); overlayIds.add(id);
-          return overlay(String(o.text || '').slice(0, 10000), { id, x: clamp(o.x, 0, 95), y: clamp(o.y, 0, 95), width: clamp(o.width, 5, 100, 78),
+          const common = { id, x: clamp(o.x, 0, 95), y: clamp(o.y, 0, 95), width: clamp(o.width, 5, 100, o.type === 'image' ? 30 : 78),
+            opacity: clamp(o.opacity, 0, 100, 100), fadeIn: clamp(o.fadeIn, 0, 10000, 600), fadeOut: clamp(o.fadeOut, 0, 10000, 400) };
+          if (o.type === 'image') {
+            if (!assetById.get(o.asset)?.type.startsWith('image/')) throw new Error('Image layers must reference a local JPG or PNG asset.');
+            return imageOverlay(o.asset, common);
+          }
+          return overlay(String(o.text || '').slice(0, 10000), { ...common,
             fontFamily: fonts.includes(o.fontFamily) ? o.fontFamily : 'Arial', fontSize: clamp(o.fontSize, 12, 240, 72),
             fontWeight: o.fontWeight === '700' ? '700' : '400', color: /^#[\da-f]{6}$/i.test(o.color) ? o.color : '#ffffff',
-            align: ['left', 'center', 'right'].includes(o.align) ? o.align : 'left', opacity: clamp(o.opacity, 0, 100, 100),
-            fadeIn: clamp(o.fadeIn, 0, 10000, 600), fadeOut: clamp(o.fadeOut, 0, 10000, 400), letterSpacing: clamp(o.letterSpacing, -5, 20, 0) });
+            align: ['left', 'center', 'right'].includes(o.align) ? o.align : 'left', letterSpacing: clamp(o.letterSpacing, -5, 20, 0) });
         }) };
     });
     return { version: 1, id: String(raw.id || uid()), name: String(raw.name || 'Untitled presentation').slice(0, 160), sample: !!raw.sample, scenes, assets };
   }
   function styleOverlay(el, o) {
-    Object.assign(el.style, { left: `${o.x}%`, top: `${o.y}%`, width: `${Math.min(o.width, 100-o.x)}%`, fontFamily: o.fontFamily,
+    Object.assign(el.style, { left: `${o.x}%`, top: `${o.y}%`, width: `${Math.min(o.width, 100-o.x)}%`,
+      opacity: o.opacity / 100 });
+    el.style.setProperty('--text-opacity', o.opacity / 100);
+    el.style.setProperty('--fade-in', `${o.fadeIn}ms`); el.style.setProperty('--fade-out', `${o.fadeOut}ms`);
+    if (o.type === 'image') return;
+    Object.assign(el.style, { fontFamily: o.fontFamily,
       fontSize: `${o.fontSize / 19.2}cqw`, fontWeight: o.fontWeight, color: o.color, textAlign: o.align,
-      opacity: o.opacity / 100, letterSpacing: `${o.letterSpacing / 19.2}cqw`, '--text-opacity': o.opacity / 100,
-      '--fade-in': `${o.fadeIn}ms`, '--fade-out': `${o.fadeOut}ms` });
+      letterSpacing: `${o.letterSpacing / 19.2}cqw` });
     el.textContent = o.text;
   }
-  Object.assign(T, { uid, clamp, fonts, overlay, scene, demo, validate, styleOverlay });
+  Object.assign(T, { uid, clamp, fonts, overlay, imageOverlay, scene, demo, validate, styleOverlay });
 })(globalThis.Traverse = globalThis.Traverse || {});

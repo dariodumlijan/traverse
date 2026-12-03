@@ -17,14 +17,14 @@ Open `http://127.0.0.1:4173`. There is nothing to install. `player.html` opens t
 ## Make a presentation
 
 1. Use the sample project or choose **New presentation** in the top bar.
-2. Select a scene. Import an MP4, JPG or PNG into **Background**. A still image stays on screen indefinitely and advances immediately on Next. Video backgrounds still wait for their current loop to finish. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
+2. Select a scene. Import an MP4, JPG or PNG into **Background**. A still image stays on screen indefinitely and advances on Next after any layer exit fades. Video backgrounds still wait for their current loop to finish. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
 3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. An outgoing transition stays attached to its scene when reordered; check its visual match to the new destination.
-4. Click text on the canvas or open the **Text** tab. Drag to position it, or set its exact percentage coordinates. Edit content, width, system font, size, weight, color, alignment, opacity, spacing, and entry / exit fades. Text is independent of the video.
-5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. Playback shows only the video and your text: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
+4. Open the **Layers** tab or use **Add text** / **Add image** below the canvas. Import JPG / PNG image layers or reuse an image from the media library. Select and drag any layer, or set its exact percentage position, width, opacity, and entry / exit fades. Image layers keep their original proportions and PNG transparency. Text layers also have font, color, alignment and spacing controls. Use Send backward / Bring forward to arrange overlapping layers; duplicate or delete either type in the inspector. Layers are independent of the background.
+5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. Playback shows only your background and layers: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
 6. **Save project** downloads a `.traverse` archive with the editable JSON and media used by its scenes. Unused library imports stay in the local draft. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
 7. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
 
-Edits autosave to this browser's IndexedDB when available, including owned copies of imported media. Moving or deleting an original file after a successful import does not affect that copy. If media in an older draft is unavailable, Save / Export names the missing files and offers **Locate files**; reselect the originals to repair their references without changing scenes or text. Missing optional thumbnails are omitted. This is a working draft, not a backup. Save a `.traverse` copy before changing browsers or computers. JSON imports resolve media paths relative to the editor; use the portable archive for presentations containing files elsewhere on disk. Save and export use an uncompressed ZIP because MP4s are already compressed. Archives are limited to 4 GB and use memory during packaging; for older laptops, keep projects substantially smaller. Individual video imports are limited to 1 GB and images to 50 MB.
+Edits autosave to this browser's IndexedDB when available, including owned copies of imported media. Moving or deleting an original file after a successful import does not affect that copy. If media in an older draft is unavailable, Save / Export names the missing files and offers **Locate files**; reselect the originals to repair their references without changing scenes or layers. Missing optional thumbnails are omitted. This is a working draft, not a backup. Save a `.traverse` copy before changing browsers or computers. JSON imports resolve media paths relative to the editor; use the portable archive for presentations containing files elsewhere on disk. Save and export use an uncompressed ZIP because MP4s are already compressed. Archives are limited to 4 GB and use memory during packaging; for older laptops, keep projects substantially smaller. Individual video imports are limited to 1 GB and images to 50 MB.
 
 ## Presentation keys
 
@@ -51,7 +51,9 @@ Idle (native loop)
             End of transition → next idle (native loop)
 ```
 
-Static images use two lightweight image layers alongside the two video elements. Images are decoded before they become visible. Next from an image starts its camera movement immediately, or directly enters the next background when no movement is configured; there is no loop wait. Repeated inputs are still discarded while advancing.
+Static images use two lightweight image layers alongside the two video elements. Images are decoded before they become visible. Next from an image fades out its text and image layers, then starts its camera movement or directly enters the next background when no movement is configured; there is no loop wait. Set exit fades to zero for an immediate advance. Repeated inputs are still discarded while advancing.
+
+Image layers share the text fade timing: they fade in when a scene arrives and out before it advances. Layers are rendered in manifest order, with later layers in front. Their images are decoded before entering a scene and preloaded for the next scene.
 
 The standby element preloads the outgoing transition during idle. When the transition becomes active, the old element prepares the destination idle. A decoded-frame callback gates each visibility swap; browsers without that API use loaded video data and two animation frames. The old visible element remains in place until the incoming clip is ready. See the [video frame callback specification](https://wicg.github.io/video-rvfc/) for the browser API.
 
@@ -73,15 +75,15 @@ FFmpeg is only for preparing assets, never needed for playback. Other aspect rat
 
 ## Configuration and code
 
-`example-project.json` is a complete editable manifest. Scene `loop`, `transition` and `poster` values reference asset IDs. For compatibility, `loop` is the background asset field for both videos and static images; `image/jpeg` and `image/png` asset types select static playback. Transitions must be `video/mp4`. Asset paths are local and relative. Text coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
+`example-project.json` is a complete editable manifest. Scene `loop`, `transition` and `poster` values reference asset IDs. For compatibility, `loop` is the background asset field for both videos and static images; `image/jpeg` and `image/png` asset types select static playback. Transitions must be `video/mp4`. Asset paths are local and relative. Scenes store both text and image layers in `overlays`. Existing text layers remain compatible. Image layers use `type: "image"` and an `asset` ID referencing a JPG or PNG, with `x`, `y`, `width`, `opacity`, `fadeIn` and `fadeOut` settings shared with text. Saves and offline exports include images referenced only by layers. Layer coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
 
 | File | Purpose |
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | Local visual editor, IndexedDB drafts, scene management, import / export |
 | `core/controls.js` | Shared keyboard and click input without presentation UI |
 | `core/machine.js` | Media-independent idle / queued / transition state machine |
-| `core/player.js`, `playback.css` | Two-video playback and independently rendered text |
-| `core/model.js` | Project validation and text settings |
+| `core/player.js`, `playback.css` | Two-video playback and independently rendered text / image layers |
+| `core/model.js` | Project validation and layer settings |
 | `core/zip.js` | Portable ZIP writing / reading with CRC checks, no library |
 | `player.html`, `player-style.css`, `player-ui.js` | Separate offline presentation interface |
 | `runtime-source.js` | Generated player source for export without fetch or a server |
@@ -101,7 +103,7 @@ Before a live presentation, test the actual exported folder on the actual laptop
 - Queue Next near the start, middle and end of an idle. Rapidly press Next 20 times: only one scene must advance. Check transitions are played once and the destination keeps looping.
 - Test Previous, direct selection, queue cancellation, pause and fullscreen with the physical clicker.
 - Inspect `TraversePlayback.player.diagnostics()` in browser developer tools for active buffer, standby readiness, resolution, total and dropped video frames. The editor preview exposes the same data at `TraverseStudio.player.diagnostics()`; no diagnostics overlay is drawn on the presentation. If frames drop consistently, reduce the bitrate or resolution and retest. Check memory use during a full-length rehearsal.
-- Save a `.traverse`, reopen it, and compare text, scene order and imported media. Export it again and play it from another local folder.
+- Save a `.traverse`, reopen it, and compare text / image layers, scene order and imported media. Export it again and play it from another local folder.
 
 Real-browser visual continuity and six-year-old laptop performance remain hardware acceptance checks; automated tests alone do not establish those guarantees.
 

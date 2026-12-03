@@ -18,6 +18,7 @@
     lightbulb:'M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0l-1 1v1H9v-1Z', more:'M5 12h.01M12 12h.01M19 12h.01',
     check:'m5 12 4 4 10-10', upload:'M12 16V3m-5 5 5-5 5 5M3 16v5h18v-5', trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
     copy:'M8 8h13v13H8ZM16 8V3H3v13h5', grid:'M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z',
+    image:'M3 3h18v18H3Zm0 13 5-5 4 4 3-3 6 6M16 7h.01',
     'align-left':'M3 4h18M3 9h12M3 14h18M3 19h12', 'align-center':'M3 4h18M6 9h12M3 14h18M6 19h12', 'align-right':'M3 4h18M9 9h12M3 14h18M9 19h12',
     link:'m10 13 4-4M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
     download:'M12 3v13m-5-5 5 5 5-5M3 16v5h18v-5', info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', spark:'m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z'
@@ -25,9 +26,9 @@
   const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name] || paths.film}"></path></svg>`;
   function icons(root = document) { root.querySelectorAll('i[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); }); }
   icons();
-  const state = { project: null, index: 0, textId: null, tab: 'scene', urls: new Map(), blobs: new Map(), editor: null, player: null, history: [], future: [], importKind: 'library', importing: false, db: null, saveTimer: null, revision: 0, sourceMedia: null };
+  const state = { project: null, index: 0, overlayId: null, tab: 'scene', urls: new Map(), blobs: new Map(), editor: null, player: null, history: [], future: [], importKind: 'library', importing: false, db: null, saveTimer: null, revision: 0, sourceMedia: null, importLayerId: null };
   const current = () => state.project.scenes[state.index];
-  const currentText = () => current().overlays.find(o => o.id === state.textId);
+  const currentOverlay = () => current().overlays.find(o => o.id === state.overlayId);
   const asset = id => state.project.assets.find(a => a.id === id);
   const resolve = id => state.urls.get(id) || null;
   const isStill = a => !!a?.type.startsWith('image/');
@@ -41,7 +42,7 @@
   async function history(direction) {
     const from = direction==='undo' ? state.history : state.future, to = direction==='undo' ? state.future : state.history;
     if(!from.length)return; to.push(JSON.stringify(state.project)); state.project=JSON.parse(from.pop());
-    state.index=Math.min(state.index,state.project.scenes.length-1); state.textId=null; state.editor?.dispose(); state.editor=null;
+    state.index=Math.min(state.index,state.project.scenes.length-1); state.overlayId=null; state.editor?.dispose(); state.editor=null;
     mountEditor(); render(); changed(); updateHistory();
   }
   function dbRequest(store, method, ...args) {
@@ -69,7 +70,7 @@
     const valid=T.validate(project);
     state.editor?.dispose(); state.editor=null;
     state.urls.forEach(url=>{if(url.startsWith('blob:'))URL.revokeObjectURL(url);}); state.urls.clear(); state.blobs.clear();
-    state.project=valid; state.index=0; state.textId=null; state.tab='scene';
+    state.project=valid; state.index=0; state.overlayId=null; state.tab='scene';
     if(!keepHistory){state.history=[];state.future=[];}
     for(const a of valid.assets){ const blob=media.get(a.id); if(blob){state.blobs.set(a.id,blob);state.urls.set(a.id,URL.createObjectURL(blob));}else state.urls.set(a.id,a.path); }
     mountEditor();render();changed();updateHistory();
@@ -82,19 +83,19 @@
   function render() { renderScenes(); renderInspector(); renderTop(); }
   function renderTop() {
     $('#scene-number').textContent=`SCENE ${String(state.index+1).padStart(2,'0')}`; $('#scene-title').textContent=current().name;
-    $('#scene-count').textContent=state.project.scenes.length; $('#text-count').textContent=current().overlays.length;
+    $('#scene-count').textContent=state.project.scenes.length; $('#layer-count').textContent=current().overlays.length;
     $('#asset-count').textContent=libraryAssets().length;
     $('#project-name').textContent=state.project.name; $('#sample-label').hidden=!state.project.sample;syncBackgroundUI();
   }
   function renderScenes() {
     $('#scene-list').innerHTML=state.project.scenes.map((s,i)=>{
-      const headline=s.overlays.find(o=>o.fontSize>=60)||s.overlays[0]; const loop=asset(s.loop); const poster=resolve(s.poster);
+      const text=s.overlays.filter(o=>o.type!=='image'),headline=text.find(o=>o.fontSize>=60)||text[0]; const loop=asset(s.loop); const poster=resolve(s.poster);
       return `<div class="scene-card ${i===state.index?'selected':''}" data-scene="${i}" draggable="true" tabindex="0" role="button" aria-label="Scene ${i+1}: ${esc(s.name)}" aria-pressed="${i===state.index}"><div class="scene-thumbnail" ${poster?`style="background-image:url('${esc(poster)}')"`:''}><span class="scene-num">${String(i+1).padStart(2,'0')}</span><span class="thumb-text">${esc(headline?.text||'Your next scene')}</span><span class="scene-duration">${icon(isStill(loop)?'grid':'repeat')}${loop?(isStill(loop)?'Static':time(loop.duration)):'No background'}</span></div><div class="scene-card-bottom"><strong>${esc(s.name)}</strong><span class="scene-actions"><button class="icon-button" data-action="scene-menu" data-index="${i}" aria-label="Options for ${esc(s.name)}">${icon('more')}</button></span></div></div>`;
     }).join('');
   }
   function selectScene(index) {
     if(index<0||index>=state.project.scenes.length)return;
-    state.index=index;state.textId=null;
+    state.index=index;state.overlayId=null;
     if(!state.editor)mountEditor(); else if(current().loop)state.editor.jump(index);
     $('#canvas-empty').hidden=!!current().loop;
     if(!current().loop){state.editor?.dispose();state.editor=null;$('#time-current').textContent='00:00';$('#time-total').textContent='00:00';$('#scrubber').value=0;}
@@ -115,38 +116,49 @@
     state.editor.start(state.index);
   }
   function syncBackgroundUI(){
-    const bg=asset(current().loop),still=isStill(bg);
+    const bg=asset(current().loop),still=isStill(bg),exitFades=current().overlays.some(o=>o.fadeOut>0);
     $('.loop-label').innerHTML=`${icon(still?'grid':'repeat')}${still?'Static image':'Idle loop'}`;
     $('#scrubber').disabled=still||!bg;$('#play-button').disabled=still||!bg;
     $('#play-button').innerHTML=icon(state.editor?.paused?'play':'pause');
     $('#sequence-idle-label').textContent=still?'Static background':'Idle loop';
     $('#sequence-idle-description').textContent=still?'Stays until Next':'Plays continuously';
-    $('#sequence-next-description').textContent=still?'Starts immediately':'Waits for loop to finish';
+    $('#sequence-next-description').textContent=still?(exitFades?'After layer fades':'Starts immediately'):'Waits for loop to finish';
     if(still){$('#time-current').textContent='00:00';$('#time-total').textContent='Static';$('#scrubber').value=0;}
   }
   const mediaDetails = a => a ? `${a.width||'—'} × ${a.height||'—'} <span class="tiny-divider">·</span> ${isStill(a)?(a.type==='image/png'?'PNG':'JPG'):`MP4 <span class="tiny-divider">·</span> ${duration(a.duration)}`}` : '';
   function sceneProperties() {
-    const s=current(),loop=asset(s.loop),transition=asset(s.transition),poster=resolve(s.poster),still=isStill(loop);
+    const s=current(),loop=asset(s.loop),transition=asset(s.transition),poster=resolve(s.poster),still=isStill(loop),exitFades=s.overlays.some(o=>o.fadeOut>0);
     return `<section class="property-section"><label class="property-label" for="scene-name">Scene name</label><input id="scene-name" data-field="scene-name" type="text" maxlength="160" value="${esc(s.name)}"></section>
       <section class="property-section"><h2>Background <span class="label-tag">${still?'IMAGE':'IDLE'}</span></h2><div class="media-drop" data-drop="loop">${loop?`<div class="media-preview" style="background-image:url('${esc(poster||'')}')"><span>${icon(still?'grid':'repeat')}${still?'Static image':'Seamless loop'}</span>${still?'':`<span class="media-play">${icon('play')}</span>`}</div><div class="media-file-row"><span class="media-file-icon">${icon(still?'grid':'film')}</span><div class="media-file-meta"><strong>${esc(loop.name)}</strong><span>${mediaDetails(loop)}</span></div><button class="icon-button" data-action="choose-loop" title="Choose from media library" aria-label="Choose background from library">${icon('library')}</button></div><button class="replace-media" data-action="import-loop">${icon('upload')}Replace background</button>`:`<button class="media-empty button quiet wide" data-action="import-loop">${icon('upload')}<strong>Drop a video or image</strong><span>MP4, JPG or PNG</span></button>`}</div><p class="property-help">${still?'Stays on screen until Next. No loop boundary to wait for.':'Video loops until you choose to move on. JPG and PNG images are also supported.'}</p></section>
-      <section class="property-section"><h2>Transition to next scene</h2>${state.index===state.project.scenes.length-1?'<p class="property-help">This is your final scene. It stays until you end the presentation.</p>':`<div data-drop="transition">${transition?`<div class="transition-media"><span class="transition-thumb" style="background-image:url('${esc(poster||'')}')">${icon('film')}</span><div class="media-file-meta"><strong>${esc(transition.name)}</strong><span>${duration(transition.duration)} <span class="tiny-divider">·</span> Plays once</span></div><button class="icon-button" data-action="choose-transition" title="Choose transition" aria-label="Choose transition from library">${icon('library')}</button><button class="icon-button" data-action="remove-transition" title="Remove transition" aria-label="Remove transition">${icon('close')}</button></div><button class="replace-media" data-action="import-transition">${icon('upload')}Replace transition</button>`:`<div class="media-drop"><button class="media-empty button quiet wide" data-action="import-transition">${icon('film')}<strong>Add a camera movement</strong><span>Drop or choose a transition MP4</span></button></div>`}</div><p class="property-help">${still?(transition?'Starts immediately on Next, then flows into the next scene.':'Next switches directly to the following background.'):(transition?'Starts at the end of the current loop, then flows into the next scene.':'Without a transition, the next background starts at the loop boundary.')}</p>`}</section>
-      <section class="property-section"><h2>Playback behavior</h2><div class="behavior-row"><span>Advance</span><strong>On presenter input</strong></div><div class="behavior-row"><span>Transition starts</span><strong>${still?'Immediately':'At loop boundary'}</strong></div><div class="behavior-row"><span>Preload next media</span><strong class="enabled">${icon('check')}Enabled</strong></div></section>`;
+      <section class="property-section"><h2>Transition to next scene</h2>${state.index===state.project.scenes.length-1?'<p class="property-help">This is your final scene. It stays until you end the presentation.</p>':`<div data-drop="transition">${transition?`<div class="transition-media"><span class="transition-thumb" style="background-image:url('${esc(poster||'')}')">${icon('film')}</span><div class="media-file-meta"><strong>${esc(transition.name)}</strong><span>${duration(transition.duration)} <span class="tiny-divider">·</span> Plays once</span></div><button class="icon-button" data-action="choose-transition" title="Choose transition" aria-label="Choose transition from library">${icon('library')}</button><button class="icon-button" data-action="remove-transition" title="Remove transition" aria-label="Remove transition">${icon('close')}</button></div><button class="replace-media" data-action="import-transition">${icon('upload')}Replace transition</button>`:`<div class="media-drop"><button class="media-empty button quiet wide" data-action="import-transition">${icon('film')}<strong>Add a camera movement</strong><span>Drop or choose a transition MP4</span></button></div>`}</div><p class="property-help">${still?(transition?'Starts on Next after any layer exit fades, then flows into the next scene.':'Next switches to the following background after any layer exit fades.'):(transition?'Starts at the end of the current loop, then flows into the next scene.':'Without a transition, the next background starts at the loop boundary.')}</p>`}</section>
+      <section class="property-section"><h2>Playback behavior</h2><div class="behavior-row"><span>Advance</span><strong>On presenter input</strong></div><div class="behavior-row"><span>Transition starts</span><strong>${still?(exitFades?'After layer fades':'Immediately'):'At loop boundary'}</strong></div><div class="behavior-row"><span>Preload next media</span><strong class="enabled">${icon('check')}Enabled</strong></div></section>`;
   }
-  function textProperties() {
-    const overlays=current().overlays,o=currentText();
-    return `<section class="property-section"><h2>Text overlays<button class="icon-button small" data-action="add-text" aria-label="Add text overlay">${icon('plus')}</button></h2><div class="text-list">${overlays.map(t=>`<div class="text-select-wrap"><button class="text-item ${t.id===state.textId?'selected':''}" data-action="select-text" data-id="${esc(t.id)}">${icon('type')}<span>${esc(t.text.replace(/\n/g,' ')||'Empty text')}</span></button><button class="icon-button" data-action="delete-text" data-id="${esc(t.id)}" aria-label="Delete text overlay">${icon('trash')}</button></div>`).join('')}</div>${!o?'<p class="text-selection-note">Select text here or directly on the canvas to make it your own.</p>':''}</section>${o?`
-    <section class="property-section"><div class="inspector-text-header"><label class="property-label" for="text-content">Content</label><button class="icon-button small" data-action="duplicate-text" title="Duplicate text" aria-label="Duplicate text">${icon('copy')}</button></div><textarea id="text-content" data-text-field="text" maxlength="10000">${esc(o.text)}</textarea></section>
-    <section class="property-section"><h2>Typography</h2><div class="property-grid"><label class="full"><span>Font family</span><select data-text-field="fontFamily">${T.fonts.map(f=>`<option ${f===o.fontFamily?'selected':''}>${esc(f)}</option>`).join('')}</select></label><label><span>Size · px at 1080p</span><input type="number" data-text-field="fontSize" min="12" max="240" value="${o.fontSize}"></label><label><span>Weight</span><select data-text-field="fontWeight"><option value="400" ${o.fontWeight==='400'?'selected':''}>Regular</option><option value="700" ${o.fontWeight==='700'?'selected':''}>Bold</option></select></label><label class="full"><span>Color</span><span class="property-inline"><input type="color" data-text-field="color" value="${o.color}" aria-label="Text color"><input type="text" data-text-field="color" value="${o.color}" pattern="#[a-fA-F0-9]{6}" aria-label="Text color hex"></span></label><label class="full"><span>Opacity</span><span class="property-inline"><input type="range" data-text-field="opacity" min="0" max="100" value="${o.opacity}" aria-label="Text opacity"><output>${o.opacity}%</output></span></label><div class="full align-buttons" role="group" aria-label="Text alignment">${['left','center','right'].map(a=>`<button class="${o.align===a?'selected':''}" data-action="align-text" data-value="${a}" aria-label="Align ${a}" aria-pressed="${o.align===a}">${icon(`align-${a}`)}</button>`).join('')}</div></div></section>
-    <section class="property-section"><h2>Position & spacing</h2><div class="property-grid"><label><span>X · %</span><input type="number" min="0" max="95" step="0.1" data-text-field="x" value="${o.x}"></label><label><span>Y · %</span><input type="number" min="0" max="95" step="0.1" data-text-field="y" value="${o.y}"></label><label><span>Width · %</span><input type="number" min="5" max="100" data-text-field="width" value="${o.width}"></label><label><span>Letter spacing · px</span><input type="number" min="-5" max="20" data-text-field="letterSpacing" value="${o.letterSpacing}"></label></div></section>
-    <section class="property-section"><h2>Animation</h2><div class="property-grid"><label><span>Fade in · ms</span><input type="number" min="0" max="10000" step="100" data-text-field="fadeIn" value="${o.fadeIn}"></label><label><span>Fade out · ms</span><input type="number" min="0" max="10000" step="100" data-text-field="fadeOut" value="${o.fadeOut}"></label></div><p class="property-help">Text fades in on arrival and out before the camera moves.</p></section>`:''}`;
+  function layerProperties() {
+    const overlays=current().overlays,o=currentOverlay(),image=o?.type==='image',index=overlays.indexOf(o);
+    const name=t=>t.type==='image'?(asset(t.asset)?.name||'Image'):(t.text.replace(/\n/g,' ')||'Empty text');
+    return `<section class="property-section" data-drop="image"><h2>Layers</h2><div class="layer-add-actions"><button class="button small" data-action="add-text">${icon('type')}Add text</button><button class="button small" data-action="add-image">${icon('image')}Add image</button></div><div class="text-list">${overlays.map(t=>`<div class="text-select-wrap"><button class="text-item ${t.id===state.overlayId?'selected':''}" data-action="select-layer" data-id="${esc(t.id)}">${icon(t.type==='image'?'image':'type')}<span>${esc(name(t))}</span></button><button class="icon-button" data-action="delete-layer" data-id="${esc(t.id)}" aria-label="Delete ${esc(name(t))}">${icon('trash')}</button></div>`).join('')}</div>${!o?'<p class="text-selection-note">Select a layer here or on the canvas. Drop JPG or PNG files here to add image layers.</p>':''}</section>${o?`
+    <section class="property-section"><h2>${image?'Image':'Text'}<button class="icon-button small" data-action="duplicate-layer" title="Duplicate layer" aria-label="Duplicate layer">${icon('copy')}</button></h2>${image?`<img class="layer-image-preview" src="${esc(resolve(o.asset))}" alt="${esc(name(o))}"><div class="media-file-meta"><strong>${esc(name(o))}</strong><span>${mediaDetails(asset(o.asset))}</span></div><button class="replace-media" data-action="replace-image">${icon('upload')}Replace image</button><p class="property-help">Original proportions and PNG transparency are preserved.</p>`:`<label class="property-label" for="text-content">Content</label><textarea id="text-content" data-layer-field="text" maxlength="10000">${esc(o.text)}</textarea>`}<div class="layer-order-actions"><button class="button small" data-action="layer-backward" ${index===0?'disabled':''}>Send backward</button><button class="button small" data-action="layer-forward" ${index===overlays.length-1?'disabled':''}>Bring forward</button></div></section>
+    ${!image?`<section class="property-section"><h2>Typography</h2><div class="property-grid"><label class="full"><span>Font family</span><select data-layer-field="fontFamily">${T.fonts.map(f=>`<option ${f===o.fontFamily?'selected':''}>${esc(f)}</option>`).join('')}</select></label><label><span>Size · px at 1080p</span><input type="number" data-layer-field="fontSize" min="12" max="240" value="${o.fontSize}"></label><label><span>Weight</span><select data-layer-field="fontWeight"><option value="400" ${o.fontWeight==='400'?'selected':''}>Regular</option><option value="700" ${o.fontWeight==='700'?'selected':''}>Bold</option></select></label><label class="full"><span>Color</span><span class="property-inline"><input type="color" data-layer-field="color" value="${o.color}" aria-label="Text color"><input type="text" data-layer-field="color" value="${o.color}" pattern="#[a-fA-F0-9]{6}" aria-label="Text color hex"></span></label><div class="full align-buttons" role="group" aria-label="Text alignment">${['left','center','right'].map(a=>`<button class="${o.align===a?'selected':''}" data-action="align-text" data-value="${a}" aria-label="Align ${a}" aria-pressed="${o.align===a}">${icon(`align-${a}`)}</button>`).join('')}</div></div></section>`:''}
+    <section class="property-section"><h2>Position & size</h2><div class="property-grid"><label><span>X · %</span><input type="number" min="0" max="95" step="0.1" data-layer-field="x" value="${o.x}"></label><label><span>Y · %</span><input type="number" min="0" max="95" step="0.1" data-layer-field="y" value="${o.y}"></label><label><span>Width · %</span><input type="number" min="5" max="100" data-layer-field="width" value="${o.width}"></label>${!image?`<label><span>Letter spacing · px</span><input type="number" min="-5" max="20" data-layer-field="letterSpacing" value="${o.letterSpacing}"></label>`:''}<label class="full"><span>Opacity</span><span class="property-inline"><input type="range" data-layer-field="opacity" min="0" max="100" value="${o.opacity}" aria-label="Layer opacity"><output>${o.opacity}%</output></span></label></div></section>
+    <section class="property-section"><h2>Animation</h2><div class="property-grid"><label><span>Fade in · ms</span><input type="number" min="0" max="10000" step="100" data-layer-field="fadeIn" value="${o.fadeIn}"></label><label><span>Fade out · ms</span><input type="number" min="0" max="10000" step="100" data-layer-field="fadeOut" value="${o.fadeOut}"></label></div><p class="property-help">Layers fade in on arrival and out before advancing. Static backgrounds wait for the exit fades to finish.</p></section>`:''}`;
   }
   function renderInspector() {
-    $('#scene-tab').setAttribute('aria-selected',state.tab==='scene');$('#text-tab').setAttribute('aria-selected',state.tab==='text');
-    $('#inspector-content').innerHTML=state.tab==='scene'?sceneProperties():textProperties();
+    $('#scene-tab').setAttribute('aria-selected',state.tab==='scene');$('#layers-tab').setAttribute('aria-selected',state.tab==='layers');
+    $('#inspector-content').innerHTML=state.tab==='scene'?sceneProperties():layerProperties();
   }
-  function selectOverlayStyle() { $('#editor-stage').querySelectorAll('.text-overlay').forEach(el=>el.classList.toggle('selected',el.dataset.id===state.textId)); }
-  function refreshText() { if(state.editor?.machine.index===state.index&&!state.editor.switching)state.editor.renderOverlays(false);selectOverlayStyle();renderScenes();renderTop();changed(); }
-  function addText() { if(current().overlays.length>=50)return toast('A scene can have up to 50 text overlays.'); checkpoint();const o=T.overlay('Your next idea', {y:45,fontSize:72});current().overlays.push(o);state.textId=o.id;state.tab='text';refreshText();renderInspector();$('#text-content')?.focus(); }
+  function selectOverlayStyle() { $('#editor-stage').querySelectorAll('.scene-overlay').forEach(el=>el.classList.toggle('selected',el.dataset.id===state.overlayId)); }
+  function refreshOverlays() { if(state.editor?.machine.index===state.index&&!state.editor.switching)state.editor.renderOverlays(false);selectOverlayStyle();renderScenes();renderTop();changed(); }
+  function addText() { if(current().overlays.length>=50)return toast('A scene can have up to 50 layers.'); checkpoint();const o=T.overlay('Your next idea', {y:45,fontSize:72});current().overlays.push(o);state.overlayId=o.id;state.tab='layers';refreshOverlays();renderInspector();$('#text-content')?.focus(); }
+  function attachImage(scene,id,layerId=null) {
+    let o=scene.overlays.find(o=>o.id===layerId&&o.type==='image');
+    if(o)o.asset=id;
+    else {
+      if(scene.overlays.length>=50){toast('A scene can have up to 50 layers.');return false;}
+      o=T.imageOverlay(id);scene.overlays.push(o);
+    }
+    if(scene===current()){state.overlayId=o.id;state.tab='layers';}
+    return true;
+  }
   function addScene() { if(state.project.scenes.length>=200)return toast('A project can have up to 200 scenes.');checkpoint();state.project.scenes.splice(state.index+1,0,T.scene(`Scene ${state.project.scenes.length+1}`));selectScene(state.index+1);changed(); }
   function sceneMenu(index, button) {
     closeMenu();menu=document.createElement('div');menu.className='scene-menu';menu.innerHTML=`<button data-action="duplicate-scene" data-index="${index}">${icon('copy')}Duplicate scene</button><button data-action="move-up" data-index="${index}" ${index===0?'disabled':''}>${icon('chevron-up')}Move up</button><button data-action="move-down" data-index="${index}" ${index===state.project.scenes.length-1?'disabled':''}>${icon('chevron-down')}Move down</button><button class="danger" data-action="delete-scene" data-index="${index}" ${state.project.scenes.length===1?'disabled':''}>${icon('trash')}Remove scene</button>`;document.body.append(menu);const r=button.getBoundingClientRect();menu.style.left=`${Math.min(r.right+6,innerWidth-170)}px`;menu.style.top=`${Math.min(r.top,innerHeight-175)}px`;menu.querySelector('button').focus();
@@ -184,13 +196,15 @@
       image.src=url;
     });
   }
-  async function importMedia(files,kind='library') {
+  async function importMedia(files,kind='library',layerId=null) {
     if(state.importing)return;const sceneId=current().id;state.importing=true;let attached=false,count=0;
     try {
       for(const file of files){
         const extension=file.name.split('.').pop().toLowerCase(),still=['jpg','jpeg','png'].includes(extension);
         if(!still&&extension!=='mp4'){toast('Choose an MP4 video, JPG or PNG image.');continue;}
         if(kind==='transition'&&still){toast('Camera transitions use MP4 videos. Choose an image for a background instead.');continue;}
+        if(kind==='image'&&!still){toast('Image layers use JPG or PNG files.');continue;}
+        if(kind==='image'&&!layerId&&state.project.scenes.find(s=>s.id===sceneId)?.overlays.length>=50){toast('A scene can have up to 50 layers.');break;}
         const type=still?(extension==='png'?'image/png':'image/jpeg'):'video/mp4';
         if(file.size>(still?50*1024**2:1024**3)){toast(still?'Choose an image under 50 MB.':'Choose a video under 1 GB to keep local projects manageable.');continue;}
         let owned;try{owned=await T.copyMedia(file,type);}catch{toast(`Could not read “${file.name}”. Select it again from its current location.`);continue;}
@@ -201,20 +215,25 @@
         await dbRequest('media','put',owned,id).catch(()=>toast('Media imported. Save a project copy to keep it.'));
         if(info.poster){const posterId=`${id}-poster`;state.project.assets.push({id:posterId,name:`${file.name}.jpg`,path:`media/${posterId}.jpg`,type:'image/jpeg'});state.blobs.set(posterId,info.poster);state.urls.set(posterId,URL.createObjectURL(info.poster));await dbRequest('media','put',info.poster,posterId).catch(()=>{});}
         const s=state.project.scenes.find(s=>s.id===sceneId);
-        if(!attached&&s&&kind!=='library'){s[kind==='loop'?'loop':'transition']=id;if(kind==='loop')s.poster=still?id:info.poster?`${id}-poster`:null;attached=true;}
+        if(s&&kind==='image')attached=attachImage(s,id,attached?null:layerId)||attached;
+        else if(!attached&&s&&kind!=='library'){s[kind==='loop'?'loop':'transition']=id;if(kind==='loop')s.poster=still?id:info.poster?`${id}-poster`:null;attached=true;}
         count++;
       }
-      if(count){state.project.sample=false;state.editor?.dispose();state.editor=null;mountEditor();render();changed();toast(`${count} media file${count>1?'s':''} imported${attached?' and added to this scene':''}.`);if($('#modal').open&&$('#modal-title').textContent==='Media library')showLibrary();}
-    } finally {state.importing=false;$('#media-input').value='';}
+      if(count){state.project.sample=false;state.editor?.dispose();state.editor=null;mountEditor();render();changed();toast(`${count} media file${count>1?'s':''} imported${attached?' and added to this scene':''}.`);if($('#modal').open&&$('#modal-title').textContent==='Media library'){if(kind==='image')$('#modal').close();else showLibrary();}}
+    } finally {state.importing=false;state.importLayerId=null;$('#media-input').value='';}
   }
-  function requestMedia(kind){state.importKind=kind;$('#media-input').accept=kind==='transition'?'video/mp4,.mp4':'video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png';$('#media-input').click();}
+  function requestMedia(kind,layerId=null){state.importKind=kind;state.importLayerId=layerId;$('#media-input').accept=kind==='image'?'image/jpeg,image/png,.jpg,.jpeg,.png':kind==='transition'?'video/mp4,.mp4':'video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png';$('#media-input').multiple=!layerId;$('#media-input').click();}
   function showLibrary(kind='library') {
-    const media=libraryAssets().filter(a=>kind!=='transition'||!isStill(a));
-    showModal('Media library',`<div class="library-toolbar"><span>${media.length} local media file${media.length!==1?'s':''}</span><button class="button primary small" data-action="import-library">${icon('upload')}Import media</button></div>${kind!=='library'?`<p class="modal-copy">Choose the ${kind==='loop'?'background':'transition'} for “${esc(current().name)}”.</p>`:''}<div class="library-grid">${media.map(a=>`<article class="asset-card"><div class="asset-poster" style="background-image:url('${esc(posterFor(a.id))}')"></div><div class="asset-card-body"><strong title="${esc(a.name)}">${esc(a.name)}</strong><p>${mediaDetails(a)}</p><div class="asset-card-actions">${kind==='library'?`<button class="button" data-action="assign-asset" data-kind="loop" data-id="${esc(a.id)}">Set as background</button>${!isStill(a)?`<button class="button" data-action="assign-asset" data-kind="transition" data-id="${esc(a.id)}" ${state.index===state.project.scenes.length-1?'disabled':''}>Set as transition</button>`:''}`:`<button class="button primary" data-action="assign-asset" data-kind="${kind}" data-id="${esc(a.id)}">Use ${kind==='loop'?'background':'transition'}</button>`}</div></div></article>`).join('')}</div>${!media.length?'<p class="asset-empty">Import an MP4, JPG or PNG to begin.</p>':''}<p class="modal-notice">Your media stays on this device. Save a .traverse project to keep your scenes and media together.</p>`);
+    const media=libraryAssets().filter(a=>kind==='image'?isStill(a):kind!=='transition'||!isStill(a));
+    showModal('Media library',`<div class="library-toolbar"><span>${media.length} local media file${media.length!==1?'s':''}</span><button class="button primary small" data-action="${kind==='image'?'import-image':'import-library'}">${icon('upload')}Import ${kind==='image'?'image':'media'}</button></div>${kind!=='library'?`<p class="modal-copy">${kind==='image'?'Add an image layer to':`Choose the ${kind==='loop'?'background':'transition'} for`} “${esc(current().name)}”.</p>`:''}<div class="library-grid">${media.map(a=>`<article class="asset-card"><div class="asset-poster" style="background-image:url('${esc(posterFor(a.id))}')"></div><div class="asset-card-body"><strong title="${esc(a.name)}">${esc(a.name)}</strong><p>${mediaDetails(a)}</p><div class="asset-card-actions">${kind==='library'?`<button class="button" data-action="assign-asset" data-kind="loop" data-id="${esc(a.id)}">Set as background</button>${isStill(a)?`<button class="button" data-action="assign-asset" data-kind="image" data-id="${esc(a.id)}">Add image layer</button>`:`<button class="button" data-action="assign-asset" data-kind="transition" data-id="${esc(a.id)}" ${state.index===state.project.scenes.length-1?'disabled':''}>Set as transition</button>`}`:`<button class="button primary" data-action="assign-asset" data-kind="${kind}" data-id="${esc(a.id)}">${kind==='image'?'Add image layer':`Use ${kind==='loop'?'background':'transition'}`}</button>`}</div></div></article>`).join('')}</div>${!media.length?`<p class="asset-empty">${kind==='image'?'Import a JPG or PNG image to add a layer.':'Import an MP4, JPG or PNG to begin.'}</p>`:''}<p class="modal-notice">Your media stays on this device. Save a .traverse project to keep your scenes and media together.</p>`);
   }
   function assignAsset(id,kind){
+    if(!['loop','transition','image'].includes(kind)||!asset(id))return;
     if(kind==='transition'&&isStill(asset(id)))return toast('Camera transitions must be MP4 videos.');
-    checkpoint();const source=state.project.scenes.find(s=>s.loop===id&&s.poster);current()[kind]=id;
+    if(kind==='image'&&!isStill(asset(id)))return toast('Image layers use JPG or PNG files.');
+    if(kind==='image'&&current().overlays.length>=50)return toast('A scene can have up to 50 layers.');
+    checkpoint();const source=state.project.scenes.find(s=>s.loop===id&&s.poster);
+    if(kind==='image')attachImage(current(),id);else current()[kind]=id;
     if(kind==='loop'){const defaultPoster=id.startsWith('idle-')?asset(id.replace('idle-','poster-'))?.id:null;current().poster=isStill(asset(id))?id:asset(`${id}-poster`)?.id||defaultPoster||source?.poster||null;}
     state.editor?.dispose();state.editor=null;mountEditor();render();changed();$('#modal').close();
   }
@@ -235,7 +254,7 @@
   let missingMedia=[],pendingPackage=false;
   function locateMedia(missing,playback){
     missingMedia=missing;pendingPackage=playback;
-    showModal('Locate missing media',`<p class="modal-copy">The project still has your scenes and text. Select these original files to restore its media:</p><ul>${missing.map(a=>`<li>${esc(a.name)}</li>`).join('')}</ul><p class="modal-notice">Files are matched by name. After selecting them, saving resumes automatically.</p><div class="modal-actions"><button class="button" data-action="close-modal">Close</button><button class="button primary" data-action="relink-media">Locate files</button></div>`);
+    showModal('Locate missing media',`<p class="modal-copy">The project still has your scenes and layers. Select these original files to restore its media:</p><ul>${missing.map(a=>`<li>${esc(a.name)}</li>`).join('')}</ul><p class="modal-notice">Files are matched by name. After selecting them, saving resumes automatically.</p><div class="modal-actions"><button class="button" data-action="close-modal">Close</button><button class="button primary" data-action="relink-media">Locate files</button></div>`);
   }
   async function relinkMedia(files){
     let restored=0;
@@ -255,7 +274,7 @@
     const snapshot=T.portableProject(state.project),revision=state.revision;
     try {
       const entries=[],missing=[],optionalPosters=new Set(snapshot.scenes.map(s=>s.poster).filter(Boolean));
-      for(const s of snapshot.scenes){optionalPosters.delete(s.loop);optionalPosters.delete(s.transition);}
+      for(const s of snapshot.scenes){optionalPosters.delete(s.loop);optionalPosters.delete(s.transition);for(const o of s.overlays)if(o.type==='image')optionalPosters.delete(o.asset);}
       for(const a of [...snapshot.assets]){
         try{entries.push({name:a.path,data:await mediaBlob(a)});}catch(error){
           if(optionalPosters.has(a.id)){snapshot.assets=snapshot.assets.filter(item=>item.id!==a.id);snapshot.scenes.forEach(s=>{if(s.poster===a.id)s.poster=null;});}
@@ -334,13 +353,17 @@
       case 'add-scene':addScene();break;
       case 'scene-menu':sceneMenu(Number(button.dataset.index),button);break;
       case 'undo':case 'redo':await history(name);break;
-      case 'scene-tab':state.tab='scene';state.textId=null;renderInspector();selectOverlayStyle();break;
-      case 'text-tab':state.tab='text';renderInspector();break;
+      case 'scene-tab':state.tab='scene';state.overlayId=null;renderInspector();selectOverlayStyle();break;
+      case 'layers-tab':state.tab='layers';renderInspector();break;
       case 'add-text':addText();break;
-      case 'select-text':state.textId=button.dataset.id;renderInspector();selectOverlayStyle();break;
-      case 'delete-text':checkpoint();current().overlays=current().overlays.filter(o=>o.id!==button.dataset.id);if(state.textId===button.dataset.id)state.textId=null;refreshText();renderInspector();break;
-      case 'duplicate-text':{const o=currentText();if(!o||current().overlays.length>=50)break;checkpoint();const copy={...o,id:T.uid(),y:Math.min(90,o.y+5)};current().overlays.push(copy);state.textId=copy.id;refreshText();renderInspector();break;}
-      case 'align-text':if(currentText()){checkpoint();currentText().align=button.dataset.value;refreshText();renderInspector();}break;
+      case 'add-image':if(current().overlays.length>=50)return toast('A scene can have up to 50 layers.');showLibrary('image');break;
+      case 'import-image':requestMedia('image');break;
+      case 'replace-image':if(currentOverlay()?.type==='image')requestMedia('image',state.overlayId);break;
+      case 'select-layer':state.overlayId=button.dataset.id;renderInspector();selectOverlayStyle();break;
+      case 'delete-layer':checkpoint();current().overlays=current().overlays.filter(o=>o.id!==button.dataset.id);if(state.overlayId===button.dataset.id)state.overlayId=null;refreshOverlays();renderInspector();break;
+      case 'duplicate-layer':{const o=currentOverlay();if(!o||current().overlays.length>=50)break;checkpoint();const copy={...o,id:T.uid(),y:Math.min(90,o.y+5)};current().overlays.push(copy);state.overlayId=copy.id;refreshOverlays();renderInspector();break;}
+      case 'layer-backward':case 'layer-forward':{const overlays=current().overlays,index=overlays.indexOf(currentOverlay()),dest=index+(name==='layer-forward'?1:-1);if(index<0||dest<0||dest>=overlays.length)break;checkpoint();[overlays[index],overlays[dest]]=[overlays[dest],overlays[index]];refreshOverlays();renderInspector();break;}
+      case 'align-text':if(currentOverlay()&&currentOverlay().type!=='image'){checkpoint();currentOverlay().align=button.dataset.value;refreshOverlays();renderInspector();}break;
       case 'import-loop':requestMedia('loop');break;
       case 'import-transition':requestMedia('transition');break;
       case 'import-library':requestMedia('library');break;
@@ -358,21 +381,21 @@
   $('#project-name').addEventListener('click',()=>{showModal('Name your presentation',`<label class="modal-label" for="rename-name">Presentation name</label><input id="rename-name" maxlength="160" value="${esc(state.project.name)}"><div class="modal-actions"><button class="button primary" id="rename-confirm">Save name</button></div>`);$('#rename-confirm').onclick=()=>{checkpoint();state.project.name=$('#rename-name').value.trim()||'Untitled presentation';changed();$('#modal').close();};$('#rename-name').focus();});
   $('#project-input').addEventListener('change',e=>{if(e.target.files[0])openProject(e.target.files[0]);});
   $('#relink-input').addEventListener('change',e=>relinkMedia([...e.target.files]).catch(error=>toast(error.message)));
-  $('#media-input').addEventListener('change',e=>importMedia([...e.target.files],state.importKind));
+  $('#media-input').addEventListener('change',e=>importMedia([...e.target.files],state.importKind,state.importLayerId));
   $('#scrubber').addEventListener('input',e=>state.editor?.seek(e.target.value/1000));
-  $('#inspector-content').addEventListener('focusin',e=>{if(e.target.matches('[data-field],[data-text-field]'))checkpoint();});
+  $('#inspector-content').addEventListener('focusin',e=>{if(e.target.matches('[data-field],[data-layer-field]'))checkpoint();});
   $('#inspector-content').addEventListener('input',e=>{
     const el=e.target;if(el.dataset.field==='scene-name'){current().name=el.value;renderScenes();renderTop();changed();return;}
-    const field=el.dataset.textField,o=currentText();if(!field||!o)return;
+    const field=el.dataset.layerField,o=currentOverlay();if(!field||!o)return;
     const ranges={x:[0,95],y:[0,95],width:[5,100],fontSize:[12,240],opacity:[0,100],fadeIn:[0,10000],fadeOut:[0,10000],letterSpacing:[-5,20]};
     if(ranges[field]){if(el.value==='')return;o[field]=T.clamp(el.value,...ranges[field]);}else if(field==='color'){if(!/^#[\da-f]{6}$/i.test(el.value))return;o.color=el.value;}else o[field]=el.value;
     if(field==='opacity')el.nextElementSibling.textContent=`${o.opacity}%`;
-    refreshText();
+    refreshOverlays();
   });
   $('#editor-stage').addEventListener('pointerdown',e=>{
-    const target=e.target.closest('.text-overlay');if(!target)return;
+    const target=e.target.closest('.scene-overlay');if(!target)return;
     const o=current().overlays.find(o=>o.id===target.dataset.id);if(!o)return;
-    state.textId=o.id;state.tab='text';renderInspector();selectOverlayStyle();
+    state.overlayId=o.id;state.tab='layers';renderInspector();selectOverlayStyle();
     const startX=e.clientX,startY=e.clientY,x=o.x,y=o.y,r=$('#editor-stage').getBoundingClientRect();let moved=false;
     const stage=$('#editor-stage');stage.setPointerCapture(e.pointerId);
     function move(ev){if(!moved&&Math.hypot(ev.clientX-startX,ev.clientY-startY)<3)return;if(!moved){checkpoint();moved=true;}o.x=Math.round(T.clamp(x+(ev.clientX-startX)/r.width*100,0,95)*10)/10;o.y=Math.round(T.clamp(y+(ev.clientY-startY)/r.height*100,0,95)*10)/10;T.styleOverlay(target,o);target.classList.add('dragging');document.body.classList.add('dragging-text');}
@@ -397,8 +420,8 @@
     if($('#modal').open)return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();history(e.shiftKey?'redo':'undo');}
     else if(e.key==='?')help();
-    else if(e.key==='Escape'){state.textId=null;selectOverlayStyle();closeMenu();}
-    else if(e.key==='Delete'||e.key==='Backspace'){if(state.textId){e.preventDefault();action('delete-text',{dataset:{id:state.textId}});}}
+    else if(e.key==='Escape'){state.overlayId=null;selectOverlayStyle();closeMenu();}
+    else if(e.key==='Delete'||e.key==='Backspace'){if(state.overlayId){e.preventDefault();action('delete-layer',{dataset:{id:state.overlayId}});}}
     else if(['ArrowRight','PageDown'].includes(e.key)){e.preventDefault();selectScene(Math.min(state.index+1,state.project.scenes.length-1));}
     else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();selectScene(Math.max(state.index-1,0));}
     else if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-scene]')){e.preventDefault();selectScene(Number(e.target.dataset.scene));}

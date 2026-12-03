@@ -11,8 +11,9 @@ class Element extends EventTarget{
   setAttribute(){}
   removeAttribute(){}
   remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
-  querySelector(){return null;}
-  querySelectorAll(){return [];}
+  set className(value){this.classList=new Classes();this.classList.add(...value.split(' '));}
+  querySelector(selector){const id=selector.match(/data-id="([^"]+)"/)?.[1];return this.children.find(el=>el.dataset.id===id)||null;}
+  querySelectorAll(selector){return this.children.filter(el=>el.classList.contains(selector.slice(1)));}
 }
 class Video extends Element{
   constructor(){super();this._time=0;this.duration=8;this.readyState=0;this.paused=true;this.playCount=0;}
@@ -81,7 +82,7 @@ test('browsers without video frame callbacks still wait for decoded data and swa
   assert.equal(p.machine.index,1);assert.equal(p.machine.state,'idle');assert.equal(p.videos.filter(v=>v.classList.contains('is-active')).length,1);p.dispose();
 });
 
-function stillProject(transition=false){const project=T.demo();project.scenes[0].loop='poster-1';project.scenes[0].transition=transition?'transition-1':null;project.scenes[1].loop='poster-2';return project;}
+function stillProject(transition=false){const project=T.demo();project.scenes[0].loop='poster-1';project.scenes[0].transition=transition?'transition-1':null;project.scenes[1].loop='poster-2';project.scenes[0].overlays.forEach(o=>o.fadeOut=0);return project;}
 test('a static background advances immediately and one burst still moves only one scene',async()=>{
   const p=new T.Player(new Element(),stillProject(),id=>id);await p.start();await flush();
   assert.equal(p.diagnostics().kind,'image');assert.equal(p.images[0].decoded,true);
@@ -104,4 +105,33 @@ test('slow image preload holds the old decoded image and cancellation prevents a
   assert.equal(p.machine.state,'queued');assert.equal(p.images[0].classList.contains('is-active'),true);p.cancelQueue();p.images[1].release();await flush();
   assert.equal(p.machine.index,0);assert.equal(p.machine.state,'idle');assert.equal(p.images[0].classList.contains('is-active'),true);
   p.next();await flush();assert.equal(p.machine.index,1);p.dispose();
+});
+test('image and text layers render in order and share opacity and fades at video loop boundaries',async()=>{
+  const project=T.demo(),image=T.imageOverlay('poster-1',{x:25,y:20,width:30,opacity:65,fadeIn:1200,fadeOut:800});
+  project.scenes[0].overlays.splice(1,0,image);
+  const p=new T.Player(new Element(),project,id=>id);await p.start();await flush();
+  const el=p.layer.children[1];assert.ok(el instanceof Image);assert.equal(el.src,'poster-1');assert.equal(el.draggable,false);
+  assert.equal(p.overlayMedia.get('poster-1').image.decoded,true);assert.equal(el.style.opacity,.65);assert.equal(el.style.left,'25%');assert.equal(el.style['--fade-in'],'1200ms');
+  assert.equal(p.layer.children[0].classList.contains('text-overlay'),true);assert.equal(el.classList.contains('enter'),true);
+  p.videos[p.active].currentTime=7.5;p.next();assert.equal(el.classList.contains('leave'),true);assert.equal(el.style['--fade-out'],'500ms');
+  p.cancelQueue();assert.equal(el.classList.contains('leave'),false);
+  p.next();await p.boundary();assert.equal(p.layer.children.length,0);p.dispose();
+});
+test('static backgrounds keep both layer types visible through exit fades and cancellation clears the timer',async()=>{
+  const project=stillProject(true);project.scenes[0].overlays=[T.overlay('Title',{fadeOut:10}),T.imageOverlay('poster-3',{fadeOut:30})];
+  const p=new T.Player(new Element(),project,id=>id);await p.start();await flush();
+  p.next();assert.equal(p.machine.state,'queued');assert.equal(p.layer.children.every(el=>el.classList.contains('leave')),true);
+  p.cancelQueue();assert.equal(p.layer.children.some(el=>el.classList.contains('leave')),false);
+  await new Promise(resolve=>setTimeout(resolve,45));assert.equal(p.machine.state,'idle');assert.equal(p.machine.index,0);
+  p.next();assert.equal(p.machine.state,'queued');await new Promise(resolve=>setTimeout(resolve,45));
+  assert.equal(p.machine.state,'transition');assert.equal(p.layer.children.length,0);p.dispose();
+});
+test('a scene waits for its image layers to decode and failed layers preserve the current scene',async()=>{
+  const project=T.demo();project.scenes[1].overlays.push(T.imageOverlay('poster-4'));
+  const p=new T.Player(new Element(),project,id=>id==='poster-4'?'slow-layer':id);await p.start();await flush();
+  const old=p.active,jump=p.jump(1);await flush();assert.equal(p.active,old);assert.equal(p.machine.index,0);
+  p.overlayMedia.get('poster-4').image.release();await jump;assert.equal(p.machine.index,1);
+  project.scenes[2].overlays.push(T.imageOverlay('poster-3'));p.resolve=id=>id==='poster-3'?'broken-layer':id;
+  const errors=[];p.addEventListener('error',e=>errors.push(e.detail.message));await p.jump(2);
+  assert.equal(p.machine.index,1);assert.match(errors.at(-1),/decode an image layer/);p.dispose();
 });

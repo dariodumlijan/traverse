@@ -26,3 +26,7 @@ test('portable projects retain scene media and exclude unused library files',()=
   const p={scenes:[{loop:'bg',transition:'move',poster:'thumb'}],assets:[{id:'bg'},{id:'move'},{id:'thumb'},{id:'unused'}]};
   assert.deepEqual(T.portableProject(p).assets.map(a=>a.id),['bg','move','thumb']);assert.equal(p.assets.length,4);
 });
+test('portable projects include images used only by layers, including shared images',()=>{
+  const p={scenes:[{loop:'bg',overlays:[{type:'image',asset:'logo'},{type:'image',asset:'logo'}]}],assets:[{id:'bg'},{id:'logo'},{id:'unused'}]};
+  assert.deepEqual(T.portableProject(p).assets.map(a=>a.id),['bg','logo']);assert.equal(p.assets.length,3);
+});

@@ -6,6 +6,7 @@
       super(); this.stage = stage; this.project = project; this.resolve = resolve;
       this.machine = new T.SceneMachine(project.scenes); this.active = -1; this.epoch = 0; this.disposed = false;
       this.assets = new Map(project.assets.map(a => [a.id, a])); this.records = [null, null]; this.paused = false; this.switching = false;
+      this.overlayMedia = new Map(); this.exitTimer = null;
       stage.classList.add('cinema-stage');
       this.videos = [0, 1].map(i => {
         const v = document.createElement('video'); v.className = 'cinema-video';
@@ -30,6 +31,27 @@
     }
     emit(type, detail = {}) { this.dispatchEvent(event(type, { ...detail, state: this.machine.state, index: this.machine.index })); }
     fail(error) { this.emit('error', { message: error.message || String(error) }); }
+    prepareOverlays(index) {
+      const scene = this.project.scenes[index];
+      return Promise.all((scene?.overlays || []).filter(o => o.type === 'image').map(o => {
+        const url = this.resolve(o.asset), existing = this.overlayMedia.get(o.asset);
+        if (existing?.url === url && !existing.failed) return existing.promise;
+        existing?.cancel?.();
+        if (!url) return Promise.reject(new Error('An image layer is missing. Reimport it in the editor.'));
+        const image = document.createElement('img'), record = { url, image }; this.overlayMedia.set(o.asset, record);
+        record.promise = new Promise((resolve, reject) => {
+          let timer;
+          const cleanup = () => { clearTimeout(timer); image.removeEventListener('load', loaded); image.removeEventListener('error', error); };
+          const ready = () => { if (record.failed) return; cleanup(); resolve(); };
+          const error = () => { cleanup(); record.failed = true; reject(new Error('Could not decode an image layer. Use a valid JPG or PNG.')); };
+          const loaded = () => { if (image.decode) image.decode().then(ready, error); else ready(); };
+          record.cancel = () => { cleanup(); record.failed = true; reject(new Error('Image layer preparation cancelled.')); };
+          image.addEventListener('load', loaded, { once: true }); image.addEventListener('error', error, { once: true });
+          timer = setTimeout(error, 20000); image.src = url;
+        });
+        record.promise.catch(() => {}); return record.promise;
+      }));
+    }
     async prepare(slot, assetId) {
       if (!assetId) throw new Error('Add a background image or video to this scene before presenting.');
       const url = this.resolve(assetId);
@@ -95,29 +117,35 @@
     renderOverlays(animate = true) {
       this.layer.replaceChildren();
       this.project.scenes[this.machine.index].overlays.forEach(o => {
-        const el = document.createElement('div'); el.className = `text-overlay${animate ? ' enter' : ''}`; el.dataset.id = o.id;
+        const image = o.type === 'image', el = document.createElement(image ? 'img' : 'div');
+        el.className = `scene-overlay ${image ? 'image-overlay' : 'text-overlay'}${animate ? ' enter' : ''}`; el.dataset.id = o.id;
+        if (image) { el.alt = ''; el.draggable = false; el.src = this.resolve(o.asset); }
         T.styleOverlay(el, o); this.layer.append(el);
       });
     }
     async start(index = 0) { return this.jump(index); }
     async jump(index) {
       if (!Number.isInteger(index) || index < 0 || index >= this.project.scenes.length || this.disposed) return;
+      clearTimeout(this.exitTimer); this.exitTimer = null;
       const epoch = ++this.epoch; this.switching = true; this.emit('loading');
       const slot = this.active === 0 ? 1 : 0;
       try {
         const scene = this.project.scenes[index];
-        await this.prepare(slot, scene.loop);
+        await Promise.all([this.prepare(slot, scene.loop), this.prepareOverlays(index)]);
         if (!(await this.activate(slot, true, epoch))) return;
         this.machine.jump(index); this.switching = false; this.layer.classList.remove('depart');
-        this.renderOverlays(); this.emit('scene'); this.tick(); this.warm();
+        this.renderOverlays(); this.warm(); this.emit('scene'); this.tick();
       } catch (e) { if (epoch === this.epoch && !this.disposed) { this.switching = false; this.fail(e); } }
     }
     warm() {
       const index = this.machine.index, s = this.project.scenes[index];
       const id = s.transition || this.project.scenes[index+1]?.loop;
+      // Keep only nearby image decodes in memory during a long presentation.
+      const used = new Set(this.project.scenes.slice(index, index+2).flatMap(s => s.overlays.filter(o => o.type === 'image').map(o => o.asset)));
+      for (const [assetId, record] of this.overlayMedia) if (!used.has(assetId)) { record.cancel?.(); record.image.removeAttribute('src'); this.overlayMedia.delete(assetId); }
       if (!id) return;
       const slot = 1 - this.active, epoch = this.epoch;
-      this.prepare(slot, id).then(() => { if (epoch === this.epoch && !this.disposed) this.emit('ready'); })
+      Promise.all([this.prepare(slot, id), this.prepareOverlays(index+1)]).then(() => { if (epoch === this.epoch && !this.disposed) this.emit('ready'); })
         .catch(e => { if (epoch === this.epoch && !this.disposed) this.fail(e); });
     }
     next() {
@@ -125,7 +153,17 @@
       // Native looping is disabled only for an accepted Next, preserving this cycle.
       const image = this.records[this.active]?.kind === 'image';
       if (!image) this.videos[this.active].loop = false;
-      this.emit('queued'); this.tick(); if (image) this.boundary(); return true;
+      this.emit('queued'); this.tick();
+      if (image) {
+        let duration = 0;
+        this.project.scenes[this.machine.index].overlays.forEach(o => {
+          this.layer.querySelector(`[data-id="${CSS.escape(o.id)}"]`)?.classList.add('leave');
+          duration = Math.max(duration, o.fadeOut);
+        });
+        if (duration) this.exitTimer = setTimeout(() => { this.exitTimer = null; this.boundary(); }, duration);
+        else this.boundary();
+      }
+      return true;
     }
     previous() {
       if (this.machine.index > 0) return this.jump(this.machine.index - 1);
@@ -133,9 +171,10 @@
     }
     cancelQueue() {
       if (this.machine.state !== 'queued') return;
+      clearTimeout(this.exitTimer); this.exitTimer = null;
       this.machine.jump(this.machine.index); ++this.epoch; this.switching = false;
       if (this.records[this.active]?.kind !== 'image') this.videos[this.active].loop = true;
-      this.layer.classList.remove('depart'); this.layer.querySelectorAll('.text-overlay').forEach(el => el.classList.remove('leave'));
+      this.layer.classList.remove('depart'); this.layer.querySelectorAll('.scene-overlay').forEach(el => el.classList.remove('leave'));
       this.emit('scene');
     }
     tick() {
@@ -173,6 +212,7 @@
       this.switching = true;
       try {
         const idle = state === 'transition' || !this.project.scenes[this.machine.index].transition;
+        if (idle) await this.prepareOverlays(this.machine.target);
         if (!(await this.activate(slot, idle, epoch))) return;
         if (state === 'transition') this.machine.finish(); else this.machine.boundary();
         this.switching = false;
@@ -208,6 +248,8 @@
     }
     dispose() {
       this.disposed = true; ++this.epoch;
+      clearTimeout(this.exitTimer);
+      this.overlayMedia.forEach(record => { record.cancel?.(); record.image.removeAttribute('src'); }); this.overlayMedia.clear();
       this.records.forEach(r => r?.cancel?.());
       this.videos.forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); });
       this.images.forEach(image => { image.removeAttribute('src'); image.remove(); });

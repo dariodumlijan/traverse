@@ -52,3 +52,21 @@ test('untrusted text settings are constrained to valid styles',()=>{
 test('project validation permits image backgrounds and rejects images used as camera movements',()=>{
  const p=T.demo();p.scenes[0].loop='poster-1';assert.equal(T.validate(p).scenes[0].loop,'poster-1');p.scenes[0].transition='poster-2';assert.throws(()=>T.validate(p),/transitions must be MP4/);
 });
+test('image layers retain their asset, order, position and fades alongside legacy text',()=>{
+  const p=T.demo(),image=T.imageOverlay('poster-1',{x:32,y:14,width:24,opacity:65,fadeIn:1200,fadeOut:800});
+  p.scenes[0].overlays.splice(1,0,image);
+  const result=T.validate(p);assert.deepEqual(result.scenes[0].overlays[1],image);
+  assert.equal(result.scenes[0].overlays[0].text,p.scenes[0].overlays[0].text);
+  image.asset='idle-1';assert.throws(()=>T.validate(p),/Image layers must reference/);
+  image.asset='missing';assert.throws(()=>T.validate(p),/Image layers must reference/);
+  image.asset='poster-1';image.fadeOut=20000;image.opacity=-1;image.width=200;
+  const constrained=T.validate(p).scenes[0].overlays[1];assert.equal(constrained.fadeOut,10000);assert.equal(constrained.opacity,0);assert.equal(constrained.width,100);
+});
+test('layer opacity and custom fade durations are written as CSS properties for both layer types',()=>{
+  for(const layer of [T.overlay('Title'),T.imageOverlay('poster-1')]){
+    const properties=new Map(),el={style:{setProperty:(name,value)=>properties.set(name,String(value))}};
+    Object.assign(layer,{opacity:65,fadeIn:1200,fadeOut:800});T.styleOverlay(el,layer);
+    assert.equal(el.style.opacity,.65);assert.equal(properties.get('--text-opacity'),'0.65');
+    assert.equal(properties.get('--fade-in'),'1200ms');assert.equal(properties.get('--fade-out'),'800ms');
+  }
+});

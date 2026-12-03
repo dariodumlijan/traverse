@@ -41,9 +41,10 @@ async function editor(){
   const runtimeContext=vm.createContext({window:{}});vm.runInContext(await readFile(new URL('../runtime-source.js',import.meta.url),'utf8'),runtimeContext);
   const context=vm.createContext({document,Traverse:{...T,Player},TraverseRuntime:runtimeContext.window.TraverseRuntime,Blob,URL:{createObjectURL:blob=>{const url=`blob:${urls.size}`;urls.set(url,blob);return url;},revokeObjectURL(){}},location:{protocol:'file:'},console,setTimeout:(...args)=>{const timer=setTimeout(...args);timer.unref();return timer;},clearTimeout,structuredClone});
   vm.runInContext(await readFile(new URL('../app.js',import.meta.url),'utf8'),context);await flush();
-  function action(name){const target=new Element();target.dataset.action=name;const e=new Event('click');Object.defineProperty(e,'target',{value:target});document.dispatchEvent(e);}
+  function action(name,data={}){const target=new Element();target.dataset={action:name,...data};const e=new Event('click');Object.defineProperty(e,'target',{value:target});document.dispatchEvent(e);}
+  function field(name,value){const target=new Element();target.dataset.layerField=name;target.value=value;target.nextElementSibling=new Element();const e=new Event('input');Object.defineProperty(e,'target',{value:target});nodes.get('inspector-content').dispatchEvent(e);}
   async function settle(){for(let i=0;i<8;i++)await flush();}
-  return {context,nodes,downloads,action,settle,input:(id,files)=>{const input=document.querySelector(`#${id}`);input.files=files;input.dispatchEvent(new Event('change'));}};
+  return {context,nodes,downloads,action,field,settle,input:(id,files)=>{const input=document.querySelector(`#${id}`);input.files=files;input.dispatchEvent(new Event('change'));}};
 }
 test('editor imports JPG/PNG, saves owned image bytes, and exports the standalone player',async()=>{
   for(const [extension,type] of [['png','image/png'],['jpg','image/jpeg']]){
@@ -68,4 +69,40 @@ test('save names missing imported media and resumes after relinking without chan
   h.input('relink-input',[new DiskFile(['restored image'],'original.png','image/png')]);await h.settle();
   assert.equal(h.downloads.length,1);const files=await T.unzip(h.downloads[0].blob),config=JSON.parse(await files.get('project.json').text());
   assert.equal(config.scenes[0].loop,'original');assert.equal(config.scenes[0].overlays[0].text,'Keep this title');assert.equal(await files.get('media/original.png').text(),'restored image');
+});
+test('image layers import, edit, duplicate, reorder, replace and round trip in projects and offline exports',async()=>{
+  for(const [extension,type] of [['png','image/png'],['jpg','image/jpeg']]){
+    const h=await editor();h.action('new');h.nodes.get('new-name').value='Layer project';h.action('create-project');await h.settle();
+    h.action('import-loop');h.input('media-input',[new DiskFile(['background'],'bg.jpg','image/jpeg')]);await h.settle();
+    const project=h.context.TraverseStudio.project,scene=project.scenes[0],background=scene.loop;
+    h.action('add-image');assert.match(h.nodes.get('modal-content').innerHTML,/Import image/);
+    h.action('import-image');assert.doesNotMatch(h.nodes.get('media-input').accept,/mp4/);
+    const file=new DiskFile(['original layer'],`logo.${extension}`,type);h.input('media-input',[file]);await h.settle();file.missing=true;
+    const image=scene.overlays[1];assert.equal(image.type,'image');assert.equal(scene.loop,background);assert.equal(project.assets.find(a=>a.id===image.asset).type,type);
+    assert.match(h.nodes.get('inspector-content').innerHTML,/Fade in/);assert.doesNotMatch(h.nodes.get('inspector-content').innerHTML,/Typography/);
+    for(const [field,value] of Object.entries({x:35,y:20,width:25,opacity:65,fadeIn:1200,fadeOut:800}))h.field(field,value);
+    h.action('duplicate-layer');const copy=scene.overlays[2];assert.equal(copy.asset,image.asset);assert.notEqual(copy.id,image.id);
+    h.action('layer-backward');assert.equal(scene.overlays[1].id,copy.id);
+    h.action('delete-layer',{id:copy.id});assert.equal(scene.overlays.length,2);
+    h.action('select-layer',{id:image.id});h.action('replace-image');h.input('media-input',[new DiskFile(['replacement layer'],`replacement.${extension}`,type)]);await h.settle();
+    assert.equal(scene.overlays[1].id,image.id);assert.equal(image.width,25);assert.equal(scene.loop,background);
+    h.action('save');await h.settle();assert.equal(h.downloads.length,1);
+    const saved=await T.unzip(h.downloads[0].blob),config=T.validate(JSON.parse(await saved.get('project.json').text()));
+    assert.deepEqual(config.scenes[0].overlays[1],JSON.parse(JSON.stringify(image)));assert.equal(config.assets.length,2);
+    const layerAsset=config.assets.find(a=>a.id===image.asset);assert.equal(await saved.get(layerAsset.path).text(),'replacement layer');
+    const reopened=await editor();reopened.input('project-input',[new DiskFile([h.downloads[0].blob],'layers.traverse','application/zip')]);await reopened.settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(reopened.context.TraverseStudio.project.scenes[0].overlays)),config.scenes[0].overlays);
+    h.action('export-playback');await h.settle();assert.equal(h.downloads.length,2);
+    const exported=await T.unzip(h.downloads[1].blob);assert.ok(exported.has(layerAsset.path));assert.match(await exported.get('core/player.js').text(),/image-overlay/);
+    assert.match(await exported.get('playback.css').text(),/scene-overlay.leave/);
+    h.action('assign-asset',{id:background,kind:'image'});assert.equal(scene.loop,background);assert.equal(scene.overlays[2].asset,background);
+  }
+});
+test('an image used as both poster and layer remains required when packaging',async()=>{
+  const h=await editor(),scene=T.scene();scene.loop='bg';scene.poster='logo';scene.overlays.push(T.imageOverlay('logo'));
+  const project={version:1,id:'layers',name:'Required image',scenes:[scene],assets:[{id:'bg',name:'bg.jpg',path:'media/bg.jpg',type:'image/jpeg'},{id:'logo',name:'logo.png',path:'media/logo.png',type:'image/png'}]};
+  h.input('project-input',[new DiskFile([JSON.stringify(project)],'project.json','application/json')]);await h.settle();
+  h.action('save');await h.settle();assert.equal(h.downloads.length,0);assert.match(h.nodes.get('modal-content').innerHTML,/logo.png/);
+  h.input('relink-input',[new DiskFile(['background'],'bg.jpg','image/jpeg'),new DiskFile(['logo'],'logo.png','image/png')]);await h.settle();
+  assert.equal(h.downloads.length,1);const files=await T.unzip(h.downloads[0].blob);assert.equal(await files.get('media/logo.png').text(),'logo');
 });
