@@ -39,11 +39,14 @@
       seen.add(a.id); paths.add(a.path);
       return { id: a.id, name: String(a.name || 'Video').slice(0, 200), path: a.path, type: String(a.type || 'video/mp4'), duration: clamp(a.duration, 0, 86400), width: clamp(a.width, 0, 16384), height: clamp(a.height, 0, 16384) };
     });
+    const assetById = new Map(assets.map(a => [a.id, a]));
     const ids = new Set();
     const scenes = raw.scenes.map(s => {
       if (!s || typeof s.id !== 'string' || ids.has(s.id)) throw new Error('Each scene needs a unique ID.');
       ids.add(s.id);
       for (const key of ['loop', 'transition', 'poster']) if (s[key] && !seen.has(s[key])) throw new Error(`Missing asset for ${s.name || 'scene'}: ${key}.`);
+      if (s.transition && assetById.get(s.transition).type !== 'video/mp4') throw new Error('Camera transitions must be MP4 videos.');
+      if (s.poster && !assetById.get(s.poster).type.startsWith('image/')) throw new Error('Scene posters must be images.');
       const overlayIds = new Set();
       return { id: s.id, name: String(s.name || 'Untitled scene').slice(0, 160), loop: s.loop || null, transition: s.transition || null, poster: s.poster || null,
         overlays: (Array.isArray(s.overlays) ? s.overlays : []).slice(0, 50).map(o => {

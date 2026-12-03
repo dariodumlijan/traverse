@@ -25,12 +25,19 @@ class Video extends Element{
   requestVideoFrameCallback(fn){queueMicrotask(()=>fn(0,{}));return 1;}
   cancelVideoFrameCallback(){}
 }
-globalThis.document={createElement:tag=>tag==='video'?new Video():new Element()};
+class Image extends Element{
+  constructor(){super();this.naturalWidth=1920;this.naturalHeight=1080;}
+  set src(url){this._src=url;if(!url.includes('slow'))queueMicrotask(()=>this.dispatchEvent(new Event(url.includes('broken')?'error':'load')));}
+  get src(){return this._src;}
+  async decode(){this.decoded=true;}
+  release(){this.dispatchEvent(new Event('load'));}
+}
+globalThis.document={createElement:tag=>tag==='video'?new Video():tag==='img'?new Image():new Element()};
 globalThis.CSS={escape:s=>s};
 
 test('real player orchestration alternates exactly two buffers across idle → queued → transition → idle',async()=>{
   const stage=new Element(),p=new T.Player(stage,T.demo(),id=>id);
-  await p.start();await flush();assert.equal(p.videos.length,2);assert.equal(stage.children.length,4);assert.equal(p.active,0);assert.equal(p.videos[0].loop,true);
+  await p.start();await flush();assert.equal(p.videos.length,2);assert.equal(stage.children.length,6);assert.equal(p.active,0);assert.equal(p.videos[0].loop,true);
   assert.equal(p.next(),true);for(let i=0;i<20;i++)assert.equal(p.next(),false);
   assert.equal(p.videos[0].loop,false);assert.equal(p.active,0);assert.equal(p.machine.index,0);
   await p.boundary();await flush();assert.equal(p.active,1);assert.equal(p.machine.state,'transition');assert.equal(p.videos[1].loop,false);assert.equal(p.machine.index,0);
@@ -72,4 +79,29 @@ test('browsers without video frame callbacks still wait for decoded data and swa
   const p=new T.Player(new Element(),T.demo(),id=>id);p.videos.forEach(v=>v.requestVideoFrameCallback=null);
   await p.start();await flush();p.next();await p.boundary();await flush();await p.boundary();
   assert.equal(p.machine.index,1);assert.equal(p.machine.state,'idle');assert.equal(p.videos.filter(v=>v.classList.contains('is-active')).length,1);p.dispose();
+});
+
+function stillProject(transition=false){const project=T.demo();project.scenes[0].loop='poster-1';project.scenes[0].transition=transition?'transition-1':null;project.scenes[1].loop='poster-2';return project;}
+test('a static background advances immediately and one burst still moves only one scene',async()=>{
+  const p=new T.Player(new Element(),stillProject(),id=>id);await p.start();await flush();
+  assert.equal(p.diagnostics().kind,'image');assert.equal(p.images[0].decoded,true);
+  assert.equal(p.next(),true);for(let i=0;i<20;i++)assert.equal(p.next(),false);await flush();
+  assert.equal(p.machine.index,1);assert.equal(p.machine.state,'idle');assert.equal(p.images[p.active].classList.contains('is-active'),true);
+  assert.equal(p.videos.every(v=>v.paused),true);p.dispose();
+});
+test('an image starts its camera movement immediately and enters the next image when it ends',async()=>{
+  const p=new T.Player(new Element(),stillProject(true),id=>id);await p.start();await flush();p.next();await flush();
+  assert.equal(p.machine.state,'transition');assert.equal(p.records[p.active].kind,'video');
+  await flush();await p.boundary();assert.equal(p.machine.index,1);assert.equal(p.records[p.active].kind,'image');p.dispose();
+});
+test('video scenes still wait for their loop boundary before entering an image',async()=>{
+  const project=stillProject(true);project.scenes[0].loop='idle-1';const p=new T.Player(new Element(),project,id=>id);await p.start();await flush();
+  p.next();await flush();assert.equal(p.machine.state,'queued');assert.equal(p.machine.index,0);
+  await p.boundary();await flush();await p.boundary();assert.equal(p.machine.index,1);assert.equal(p.diagnostics().kind,'image');p.dispose();
+});
+test('slow image preload holds the old decoded image and cancellation prevents a late advance',async()=>{
+  const p=new T.Player(new Element(),stillProject(),id=>id==='poster-2'?'slow-image':id);await p.start();await flush();p.next();
+  assert.equal(p.machine.state,'queued');assert.equal(p.images[0].classList.contains('is-active'),true);p.cancelQueue();p.images[1].release();await flush();
+  assert.equal(p.machine.index,0);assert.equal(p.machine.state,'idle');assert.equal(p.images[0].classList.contains('is-active'),true);
+  p.next();await flush();assert.equal(p.machine.index,1);p.dispose();
 });

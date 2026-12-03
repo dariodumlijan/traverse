@@ -5,20 +5,25 @@
     constructor(stage, project, resolve) {
       super(); this.stage = stage; this.project = project; this.resolve = resolve;
       this.machine = new T.SceneMachine(project.scenes); this.active = -1; this.epoch = 0; this.disposed = false;
-      this.records = [null, null]; this.paused = false; this.switching = false;
+      this.assets = new Map(project.assets.map(a => [a.id, a])); this.records = [null, null]; this.paused = false; this.switching = false;
       stage.classList.add('cinema-stage');
       this.videos = [0, 1].map(i => {
         const v = document.createElement('video'); v.className = 'cinema-video';
         v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true;
         v.setAttribute('aria-hidden', 'true'); v.dataset.buffer = i;
-        v.addEventListener('ended', () => { if (this.active === i && !this.disposed) this.boundary(); });
-        v.addEventListener('timeupdate', () => { if (this.active === i) this.tick(); });
-        v.addEventListener('waiting', () => { if (this.active === i) this.emit('buffering', { active: true }); });
-        v.addEventListener('playing', () => { if (this.active === i) this.emit('buffering', { active: false }); });
+        v.addEventListener('ended', () => { if (this.active === i && this.records[i]?.kind === 'video' && !this.disposed) this.boundary(); });
+        v.addEventListener('timeupdate', () => { if (this.active === i && this.records[i]?.kind === 'video') this.tick(); });
+        v.addEventListener('waiting', () => { if (this.active === i && this.records[i]?.kind === 'video') this.emit('buffering', { active: true }); });
+        v.addEventListener('playing', () => { if (this.active === i && this.records[i]?.kind === 'video') this.emit('buffering', { active: false }); });
         v.addEventListener('error', () => {
-          if (this.active === i && !this.disposed) this.fail(new Error('Video playback failed. Check this MP4 is supported, then select the scene to retry.'));
+          if (this.active === i && this.records[i]?.kind === 'video' && !this.disposed) this.fail(new Error('Video playback failed. Check this MP4 is supported, then select the scene to retry.'));
         });
         stage.append(v); return v;
+      });
+      this.images = [0, 1].map(i => {
+        const image = document.createElement('img'); image.className = 'cinema-image';
+        image.alt = ''; image.decoding = 'async'; image.setAttribute('aria-hidden', 'true'); image.dataset.buffer = i;
+        stage.append(image); return image;
       });
       this.shade = document.createElement('div'); this.shade.className = 'cinema-shade'; stage.append(this.shade);
       this.layer = document.createElement('div'); this.layer.className = 'cinema-overlays'; stage.append(this.layer);
@@ -26,27 +31,30 @@
     emit(type, detail = {}) { this.dispatchEvent(event(type, { ...detail, state: this.machine.state, index: this.machine.index })); }
     fail(error) { this.emit('error', { message: error.message || String(error) }); }
     async prepare(slot, assetId) {
-      if (!assetId) throw new Error('Add a background loop to this scene before presenting.');
+      if (!assetId) throw new Error('Add a background image or video to this scene before presenting.');
       const url = this.resolve(assetId);
       if (!url) throw new Error('A media file is missing. Reimport it in the editor.');
       const existing = this.records[slot];
       if (existing?.id === assetId && existing.url === url && !existing.failed) return existing.promise;
       existing?.cancel?.();
-      const v = this.videos[slot]; v.pause(); v.loop = false;
-      const record = { id: assetId, url, ready: false }; this.records[slot] = record;
+      const kind = this.assets.get(assetId)?.type.startsWith('image/') ? 'image' : 'video';
+      const video = this.videos[slot], media = kind === 'image' ? this.images[slot] : video;
+      video.pause(); video.loop = false;
+      if (kind === 'image') { video.removeAttribute('src'); video.load(); }
+      else this.images[slot].removeAttribute('src');
+      const record = { id: assetId, url, kind, ready: false }; this.records[slot] = record;
       record.promise = new Promise((resolve, reject) => {
-        let timer;
-        const cleanup = () => { clearTimeout(timer); v.removeEventListener('loadeddata', ready); v.removeEventListener('error', error); };
-        const ready = () => { cleanup(); record.ready = true; resolve(v); };
-        const error = () => { cleanup(); record.failed = true; reject(new Error('Could not decode this video. Use an H.264 MP4 with a yuv420p pixel format.')); };
+        let timer; const loadedEvent = kind === 'image' ? 'load' : 'loadeddata';
+        const cleanup = () => { clearTimeout(timer); media.removeEventListener(loadedEvent, loaded); media.removeEventListener('error', error); };
+        const ready = () => { if (record.failed) return; cleanup(); record.ready = true; resolve(media); };
+        const error = () => { cleanup(); record.failed = true; reject(new Error(kind === 'image' ? 'Could not decode this image. Use a valid JPG or PNG.' : 'Could not decode this video. Use an H.264 MP4 with a yuv420p pixel format.')); };
+        const loaded = () => { if (kind === 'image' && media.decode) media.decode().then(ready, error); else ready(); };
         record.cancel = () => { cleanup(); record.failed = true; reject(new Error('Preparation cancelled.')); };
-        v.addEventListener('loadeddata', ready, { once: true }); v.addEventListener('error', error, { once: true });
-        timer = setTimeout(() => { cleanup(); record.failed = true; reject(new Error('Video preparation timed out. Check that the local file is available.')); }, 20000);
-        v.src = url; v.load();
+        media.addEventListener(loadedEvent, loaded, { once: true }); media.addEventListener('error', error, { once: true });
+        timer = setTimeout(() => { cleanup(); record.failed = true; reject(new Error('Media preparation timed out. Check that the local file is available.')); }, 20000);
+        media.src = url; if (kind === 'video') media.load();
       });
-      // Attach immediately: warm-up failures are surfaced without unhandled rejections.
-      record.promise.catch(() => {});
-      return record.promise;
+      record.promise.catch(() => {}); return record.promise;
     }
     async firstFrame(v) {
       if (!v.requestVideoFrameCallback) {
@@ -60,22 +68,28 @@
     }
     async activate(slot, loop, epoch) {
       if (this.disposed || epoch !== this.epoch) return false;
-      const v = this.videos[slot]; v.loop = loop;
-      if (v.currentTime > .001) {
-        await new Promise((resolve, reject) => {
-          const done = () => { clearTimeout(timer); resolve(); };
-          const timer = setTimeout(() => { v.removeEventListener('seeked', done); reject(new Error('Could not rewind the prepared video.')); }, 5000);
-          v.addEventListener('seeked', done, { once: true }); v.currentTime = 0;
-        });
+      const image = this.records[slot].kind === 'image', media = image ? this.images[slot] : this.videos[slot];
+      if (!image) {
+        media.loop = loop;
+        if (media.currentTime > .001) {
+          await new Promise((resolve, reject) => {
+            const done = () => { clearTimeout(timer); resolve(); };
+            const timer = setTimeout(() => { media.removeEventListener('seeked', done); reject(new Error('Could not rewind the prepared video.')); }, 5000);
+            media.addEventListener('seeked', done, { once: true }); media.currentTime = 0;
+          });
+        }
+        if (this.disposed || epoch !== this.epoch) return false;
+        await Promise.all([this.firstFrame(media), media.play()]);
       }
+      // Images have already finished decode(); the old frame stays visible until this swap.
       if (this.disposed || epoch !== this.epoch) return false;
-      // Register before play(), so the very first presented frame can trigger the swap.
-      await Promise.all([this.firstFrame(v), v.play()]);
-      if (this.disposed || epoch !== this.epoch) { v.pause(); return false; }
       const previous = this.active; this.active = slot;
-      v.classList.add('is-active');
-      if (previous >= 0 && previous !== slot) { this.videos[previous].classList.remove('is-active'); this.videos[previous].pause(); }
-      if (this.paused) v.pause();
+      this.videos[slot].classList.remove('is-active'); this.images[slot].classList.remove('is-active');
+      media.classList.add('is-active');
+      if (previous >= 0 && previous !== slot) {
+        this.videos[previous].classList.remove('is-active'); this.images[previous].classList.remove('is-active'); this.videos[previous].pause();
+      }
+      if (!image && this.paused) media.pause();
       return true;
     }
     renderOverlays(animate = true) {
@@ -95,7 +109,7 @@
         await this.prepare(slot, scene.loop);
         if (!(await this.activate(slot, true, epoch))) return;
         this.machine.jump(index); this.switching = false; this.layer.classList.remove('depart');
-        this.renderOverlays(); this.emit('scene'); this.warm();
+        this.renderOverlays(); this.emit('scene'); this.tick(); this.warm();
       } catch (e) { if (epoch === this.epoch && !this.disposed) { this.switching = false; this.fail(e); } }
     }
     warm() {
@@ -109,8 +123,9 @@
     next() {
       if (this.active < 0 || this.switching || !this.machine.next()) return false;
       // Native looping is disabled only for an accepted Next, preserving this cycle.
-      this.videos[this.active].loop = false;
-      this.emit('queued'); this.tick(); return true;
+      const image = this.records[this.active]?.kind === 'image';
+      if (!image) this.videos[this.active].loop = false;
+      this.emit('queued'); this.tick(); if (image) this.boundary(); return true;
     }
     previous() {
       if (this.machine.index > 0) return this.jump(this.machine.index - 1);
@@ -118,11 +133,13 @@
     }
     cancelQueue() {
       if (this.machine.state !== 'queued') return;
-      this.machine.jump(this.machine.index); this.videos[this.active].loop = true;
+      this.machine.jump(this.machine.index); ++this.epoch; this.switching = false;
+      if (this.records[this.active]?.kind !== 'image') this.videos[this.active].loop = true;
       this.layer.classList.remove('depart'); this.layer.querySelectorAll('.text-overlay').forEach(el => el.classList.remove('leave'));
       this.emit('scene');
     }
     tick() {
+      if (this.records[this.active]?.kind === 'image') { this.emit('time', { time: 0, duration: 0, paused: this.paused, isStatic: true }); return; }
       const v = this.videos[this.active]; if (!v) return;
       if (this.machine.state === 'queued') {
         const remaining = (v.duration - v.currentTime) * 1000;
@@ -142,16 +159,16 @@
       if (state === 'idle') return;
       const slot = 1-this.active;
       if (!this.records[slot]?.ready) {
-        if (state === 'queued') {
+        if (state === 'queued' && this.records[this.active]?.kind !== 'image') {
           // A slow file never produces a blank stage. Try again at the next boundary.
           const current = this.videos[this.active]; current.currentTime = 0;
           this.layer.querySelectorAll('.leave').forEach(el => el.classList.remove('leave'));
           current.play().catch(e => this.fail(e)); this.emit('waiting'); return;
         }
-        this.emit('waiting'); // Hold the transition's last frame while the next loop loads.
-        try { await this.records[slot]?.promise; } catch (e) { if (epoch === this.epoch && !this.disposed) this.fail(e); return; }
+        this.switching = true; this.emit('waiting'); // Keep the current image / last frame until the destination is ready.
+        try { await this.records[slot]?.promise; } catch (e) { if (epoch === this.epoch && !this.disposed) { this.switching = false; this.fail(e); } return; }
         if (epoch !== this.epoch || this.disposed) return;
-        if (!this.records[slot]?.ready) return;
+        if (!this.records[slot]?.ready) { this.switching = false; return; }
       }
       this.switching = true;
       try {
@@ -159,7 +176,7 @@
         if (!(await this.activate(slot, idle, epoch))) return;
         if (state === 'transition') this.machine.finish(); else this.machine.boundary();
         this.switching = false;
-        if (idle) { this.renderOverlays(); this.emit('scene'); this.warm(); }
+        if (idle) { this.renderOverlays(); this.emit('scene'); this.tick(); this.warm(); }
         else {
           this.layer.replaceChildren(); this.emit('transition');
           const next = this.project.scenes[this.machine.target];
@@ -170,20 +187,20 @@
     }
     togglePause() {
       this.paused = !this.paused;
-      const v = this.videos[this.active];
+      const v = this.records[this.active]?.kind === 'image' ? null : this.videos[this.active];
       if (v) { if (this.paused) v.pause(); else v.play().catch(e => this.fail(e)); }
       this.emit('pause', { paused: this.paused });
     }
     seek(fraction) {
-      if (this.active < 0 || this.machine.state !== 'idle') return;
+      if (this.active < 0 || this.machine.state !== 'idle' || this.records[this.active]?.kind === 'image') return;
       const v = this.videos[this.active]; if (Number.isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(.999, fraction)) * v.duration;
     }
     diagnostics() {
-      const v = this.videos[this.active], q = v?.getVideoPlaybackQuality?.();
+      const image = this.records[this.active]?.kind === 'image', v = image ? this.images[this.active] : this.videos[this.active], q = image ? null : v?.getVideoPlaybackQuality?.();
       return { state: this.machine.state, scene: this.machine.index + 1, activeBuffer: this.active < 0 ? '—' : this.active === 0 ? 'A' : 'B',
         standbyReady: this.active >= 0 && !!this.records[1-this.active]?.ready,
-        resolution: v ? `${v.videoWidth} × ${v.videoHeight}` : '—', totalFrames: q?.totalVideoFrames ?? null,
-        droppedFrames: q?.droppedVideoFrames ?? null, readyState: v?.readyState ?? 0 };
+        kind: image ? 'image' : 'video', resolution: v ? `${image ? v.naturalWidth : v.videoWidth} × ${image ? v.naturalHeight : v.videoHeight}` : '—', totalFrames: q?.totalVideoFrames ?? null,
+        droppedFrames: q?.droppedVideoFrames ?? null, readyState: image ? (this.records[this.active]?.ready ? 4 : 0) : v?.readyState ?? 0 };
     }
     diagnosticText() {
       const d = this.diagnostics();
@@ -193,6 +210,7 @@
       this.disposed = true; ++this.epoch;
       this.records.forEach(r => r?.cancel?.());
       this.videos.forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); });
+      this.images.forEach(image => { image.removeAttribute('src'); image.remove(); });
       this.shade.remove(); this.layer.remove();
     }
   }

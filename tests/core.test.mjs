@@ -48,3 +48,7 @@ test('untrusted text settings are constrained to valid styles',()=>{
   const p=T.demo(),o=p.scenes[0].overlays[0];o.x=1000;o.fontSize=-40;o.color='red; background:url(https://example.com)';o.fontFamily='RemoteFont';
   const result=T.validate(p).scenes[0].overlays[0];assert.equal(result.x,95);assert.equal(result.fontSize,12);assert.equal(result.color,'#ffffff');assert.equal(result.fontFamily,'Arial');
 });
+
+test('project validation permits image backgrounds and rejects images used as camera movements',()=>{
+ const p=T.demo();p.scenes[0].loop='poster-1';assert.equal(T.validate(p).scenes[0].loop,'poster-1');p.scenes[0].transition='poster-2';assert.throws(()=>T.validate(p),/transitions must be MP4/);
+});

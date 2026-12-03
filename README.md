@@ -17,14 +17,14 @@ Open `http://127.0.0.1:4173`. There is nothing to install. `player.html` opens t
 ## Make a presentation
 
 1. Use the sample project or choose **New presentation** in the top bar.
-2. Select a scene. Import a background MP4 into **Background loop**. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
+2. Select a scene. Import an MP4, JPG or PNG into **Background**. A still image stays on screen indefinitely and advances immediately on Next. Video backgrounds still wait for their current loop to finish. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
 3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. An outgoing transition stays attached to its scene when reordered; check its visual match to the new destination.
 4. Click text on the canvas or open the **Text** tab. Drag to position it, or set its exact percentage coordinates. Edit content, width, system font, size, weight, color, alignment, opacity, spacing, and entry / exit fades. Text is independent of the video.
 5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. Playback shows only the video and your text: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
 6. **Save project** downloads a `.traverse` archive with the editable JSON and media used by its scenes. Unused library imports stay in the local draft. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
 7. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
 
-Edits autosave to this browser's IndexedDB when available, including owned copies of imported media. Moving or deleting an original file after a successful import does not affect that copy. If media in an older draft is unavailable, Save / Export names the missing files and offers **Locate files**; reselect the originals to repair their references without changing scenes or text. Missing optional thumbnails are omitted. This is a working draft, not a backup. Save a `.traverse` copy before changing browsers or computers. JSON imports resolve media paths relative to the editor; use the portable archive for presentations containing files elsewhere on disk. Save and export use an uncompressed ZIP because MP4s are already compressed. Archives are limited to 4 GB and use memory during packaging; for older laptops, keep projects substantially smaller. Individual video imports are limited to 1 GB.
+Edits autosave to this browser's IndexedDB when available, including owned copies of imported media. Moving or deleting an original file after a successful import does not affect that copy. If media in an older draft is unavailable, Save / Export names the missing files and offers **Locate files**; reselect the originals to repair their references without changing scenes or text. Missing optional thumbnails are omitted. This is a working draft, not a backup. Save a `.traverse` copy before changing browsers or computers. JSON imports resolve media paths relative to the editor; use the portable archive for presentations containing files elsewhere on disk. Save and export use an uncompressed ZIP because MP4s are already compressed. Archives are limited to 4 GB and use memory during packaging; for older laptops, keep projects substantially smaller. Individual video imports are limited to 1 GB and images to 50 MB.
 
 ## Presentation keys
 
@@ -51,6 +51,8 @@ Idle (native loop)
             End of transition → next idle (native loop)
 ```
 
+Static images use two lightweight image layers alongside the two video elements. Images are decoded before they become visible. Next from an image starts its camera movement immediately, or directly enters the next background when no movement is configured; there is no loop wait. Repeated inputs are still discarded while advancing.
+
 The standby element preloads the outgoing transition during idle. When the transition becomes active, the old element prepares the destination idle. A decoded-frame callback gates each visibility swap; browsers without that API use loaded video data and two animation frames. The old visible element remains in place until the incoming clip is ready. See the [video frame callback specification](https://wicg.github.io/video-rvfc/) for the browser API.
 
 If the next clip is not ready at the queued boundary, the current loop repeats and the queue is retained. If the destination idle is still loading at the end of the camera movement, its last frame stays visible. Media errors are shown with instructions to reselect or reimport a clip. No transition is played twice automatically. Missing optional transition clips cause a direct switch to the next idle at the boundary. The last scene loops indefinitely.
@@ -71,7 +73,7 @@ FFmpeg is only for preparing assets, never needed for playback. Other aspect rat
 
 ## Configuration and code
 
-`example-project.json` is a complete editable manifest. Scene `loop`, `transition` and `poster` values reference asset IDs. Asset paths are local and relative. Text coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
+`example-project.json` is a complete editable manifest. Scene `loop`, `transition` and `poster` values reference asset IDs. For compatibility, `loop` is the background asset field for both videos and static images; `image/jpeg` and `image/png` asset types select static playback. Transitions must be `video/mp4`. Asset paths are local and relative. Text coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
 
 | File | Purpose |
 | --- | --- |
