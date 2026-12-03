@@ -40,10 +40,10 @@
     </main>
     <aside class="inspector" aria-label="Scene properties"><div class="inspector-tabs" role="tablist" aria-label="Properties"><button id="scene-tab" role="tab" aria-selected="true" data-action="scene-tab"><i data-icon="sliders"></i>Scene</button><button id="text-tab" role="tab" aria-selected="false" data-action="text-tab"><i data-icon="type"></i>Text <span id="text-count">3</span></button></div><div class="inspector-content" id="inspector-content"></div><div class="inspector-tip"><i data-icon="lightbulb"></i><p>A little stillness makes the movement feel extraordinary.</p></div></aside>
   </div>
-  <input id="project-input" type="file" accept=".traverse,.zip,.json" hidden><input id="media-input" type="file" accept="video/mp4,.mp4" multiple hidden>
+  <input id="project-input" type="file" accept=".traverse,.zip,.json" hidden><input id="relink-input" type="file" accept="video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png" multiple hidden><input id="media-input" type="file" accept="video/mp4,.mp4" multiple hidden>
   <dialog id="modal"><div class="modal-header"><h2 id="modal-title"></h2><button class="icon-button" data-action="close-modal" aria-label="Close dialog"><i data-icon="close"></i></button></div><div id="modal-content"></div></dialog>
   <dialog id="preview-dialog" class="preview-dialog" aria-label="Presentation. Click or press Space to advance; Escape returns to the editor."><div class="presentation-shell is-presenting"><div id="presentation-stage"></div></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/controls.js"></script><script src="core/zip.js"></script><script src="runtime-source.js"></script><script src="app.js"></script>
+  <script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/controls.js"></script><script src="core/zip.js"></script><script src="core/media.js"></script><script src="runtime-source.js"></script><script src="app.js"></script>
 </body>
 </html>

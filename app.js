@@ -168,11 +168,12 @@
       for(const file of files){
         if(!/\.mp4$/i.test(file.name)){toast('Choose an MP4 video. H.264 with 4:2:0 color is recommended.');continue;}
         if(file.size>1024**3){toast('Choose a video under 1 GB to keep local projects manageable.');continue;}
-        const url=URL.createObjectURL(file);let info;
+        let owned;try{owned=await T.copyMedia(file,'video/mp4');}catch{toast(`Could not read “${file.name}”. Select it again from its current location.`);continue;}
+        const url=URL.createObjectURL(owned);let info;
         try{info=await inspectVideo(file,url);}catch(e){URL.revokeObjectURL(url);toast(e.message);continue;}
         if(!count)checkpoint();const id=T.uid(),a={id,name:file.name,path:`media/${id}.mp4`,type:'video/mp4',duration:info.duration,width:info.width,height:info.height};
-        state.project.assets.push(a);state.urls.set(id,url);state.blobs.set(id,file);
-        await dbRequest('media','put',file,id).catch(()=>toast('Media imported. Save a project copy to keep it.'));
+        state.project.assets.push(a);state.urls.set(id,url);state.blobs.set(id,owned);
+        await dbRequest('media','put',owned,id).catch(()=>toast('Media imported. Save a project copy to keep it.'));
         if(info.poster){const posterId=`${id}-poster`;state.project.assets.push({id:posterId,name:`${file.name}.jpg`,path:`media/${posterId}.jpg`,type:'image/jpeg'});state.blobs.set(posterId,info.poster);state.urls.set(posterId,URL.createObjectURL(info.poster));await dbRequest('media','put',info.poster,posterId).catch(()=>{});}
         const s=state.project.scenes.find(s=>s.id===sceneId);
         if(!attached&&s&&kind!=='library'){s[kind==='loop'?'loop':'transition']=id;if(kind==='loop')s.poster=info.poster?`${id}-poster`:null;attached=true;}
@@ -193,24 +194,46 @@
     return state.sourceMedia;
   }
   async function mediaBlob(a) {
-    if(state.blobs.has(a.id))return state.blobs.get(a.id);
-    let blob;
-    if(location.protocol!=='file:'){const response=await fetch(resolve(a.id));if(!response.ok)throw new Error(`Missing media: ${a.name}`);blob=await response.blob();}
-    else {
-      const samples=await loadDemoMedia(),base64=samples[a.path];if(!base64)throw new Error(`Missing local media: ${a.name}. Reimport this video from your media library.`);
-      const binary=atob(base64),data=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)data[i]=binary.charCodeAt(i);blob=new Blob([data],{type:a.type});
-    }
+    const blob=await T.recoverMedia(a,[
+      ()=>state.blobs.get(a.id),
+      ()=>dbRequest('media','get',a.id),
+      async()=>{if(location.protocol==='file:'||!resolve(a.id))return null;const response=await fetch(resolve(a.id));return response.ok?response.blob():null;},
+      async()=>{if(!a.path.startsWith('assets/'))return null;const samples=await loadDemoMedia(),base64=samples[a.path];if(!base64)return null;const binary=atob(base64),data=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)data[i]=binary.charCodeAt(i);return new Blob([data],{type:a.type});}
+    ]);
     state.blobs.set(a.id,blob);return blob;
+  }
+  let missingMedia=[],pendingPackage=false;
+  function locateMedia(missing,playback){
+    missingMedia=missing;pendingPackage=playback;
+    showModal('Locate missing media',`<p class="modal-copy">The project still has your scenes and text. Select these original files to restore its media:</p><ul>${missing.map(a=>`<li>${esc(a.name)}</li>`).join('')}</ul><p class="modal-notice">Files are matched by name. After selecting them, saving resumes automatically.</p><div class="modal-actions"><button class="button" data-action="close-modal">Close</button><button class="button primary" data-action="relink-media">Locate files</button></div>`);
+  }
+  async function relinkMedia(files){
+    let restored=0;
+    for(const file of files){
+      const matches=missingMedia.filter(a=>a.name===file.name||a.path.split('/').pop()===file.name);if(!matches.length)continue;
+      try{const owned=await T.copyMedia(file,matches[0].type);for(const a of matches){state.blobs.set(a.id,owned);const old=state.urls.get(a.id);state.urls.set(a.id,URL.createObjectURL(owned));if(old?.startsWith('blob:'))URL.revokeObjectURL(old);await dbRequest('media','put',owned,a.id).catch(()=>{});restored++;}}catch{toast(`Could not read “${file.name}”. Select a file stored on this device.`);}
+    }
+    $('#relink-input').value='';
+    if(!restored)return toast('No matching files were selected. Choose the filenames listed in the dialog.');
+    state.editor?.dispose();state.editor=null;mountEditor();changed();await packageProject(pendingPackage);
   }
   const slug=()=>state.project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'presentation';
   function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
   async function packageProject(playback=false) {
     if(playback&&state.project.scenes.some(s=>!s.loop)){toast('Add a background loop to every scene before exporting playback.');return;}
     busy(playback?'Preparing offline presentation':'Saving portable project');
-    const snapshot=structuredClone(state.project),revision=state.revision;
+    const snapshot=T.portableProject(state.project),revision=state.revision;
     try {
-      const entries=[{name:'project.json',data:JSON.stringify(snapshot,null,2)}];
-      for(const a of snapshot.assets)entries.push({name:a.path,data:await mediaBlob(a)});
+      const entries=[],missing=[],optionalPosters=new Set(snapshot.scenes.map(s=>s.poster).filter(Boolean));
+      for(const s of snapshot.scenes){optionalPosters.delete(s.loop);optionalPosters.delete(s.transition);}
+      for(const a of [...snapshot.assets]){
+        try{entries.push({name:a.path,data:await mediaBlob(a)});}catch(error){
+          if(optionalPosters.has(a.id)){snapshot.assets=snapshot.assets.filter(item=>item.id!==a.id);snapshot.scenes.forEach(s=>{if(s.poster===a.id)s.poster=null;});}
+          else missing.push(a);
+        }
+      }
+      if(missing.length){locateMedia(missing,playback);return;}
+      entries.unshift({name:'project.json',data:JSON.stringify(snapshot,null,2)});
       if(playback){
         if(!globalThis.TraverseRuntime)throw new Error('Playback source is missing. Run npm run build to restore runtime-source.js.');
         for(const [name,data] of Object.entries(globalThis.TraverseRuntime))entries.push({name,data});
@@ -268,6 +291,7 @@
       case 'new':showModal('A new beginning',`<p class="modal-copy">Create a fresh presentation. Save a .traverse copy first if you want to keep the current project.</p><label class="modal-label" for="new-name">Presentation name</label><input id="new-name" type="text" maxlength="160" value="Untitled presentation"><div class="modal-actions"><button class="button" data-action="save">Save current project</button><button class="button primary" data-action="create-project">Create presentation</button></div>`);break;
       case 'create-project':{const name=$('#new-name').value.trim()||'Untitled presentation';await installProject({version:1,id:T.uid(),name,assets:[],scenes:[T.scene('The beginning')]});$('#modal').close();break;}
       case 'open':$('#project-input').click();break;
+      case 'relink-media':$('#relink-input').click();break;
       case 'save':await packageProject();break;
       case 'export':exportDialog();break;
       case 'export-playback':await packageProject(true);break;
@@ -303,6 +327,7 @@
   document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!b.disabled){e.stopPropagation();action(b.dataset.action,b).catch(error=>toast(error.message));return;}if(menu&&!e.target.closest('.scene-menu'))closeMenu();const card=e.target.closest('[data-scene]');if(card)selectScene(Number(card.dataset.scene));});
   $('#project-name').addEventListener('click',()=>{showModal('Name your presentation',`<label class="modal-label" for="rename-name">Presentation name</label><input id="rename-name" maxlength="160" value="${esc(state.project.name)}"><div class="modal-actions"><button class="button primary" id="rename-confirm">Save name</button></div>`);$('#rename-confirm').onclick=()=>{checkpoint();state.project.name=$('#rename-name').value.trim()||'Untitled presentation';changed();$('#modal').close();};$('#rename-name').focus();});
   $('#project-input').addEventListener('change',e=>{if(e.target.files[0])openProject(e.target.files[0]);});
+  $('#relink-input').addEventListener('change',e=>relinkMedia([...e.target.files]).catch(error=>toast(error.message)));
   $('#media-input').addEventListener('change',e=>importMedia([...e.target.files],state.importKind));
   $('#scrubber').addEventListener('input',e=>state.editor?.seek(e.target.value/1000));
   $('#inspector-content').addEventListener('focusin',e=>{if(e.target.matches('[data-field],[data-text-field]'))checkpoint();});
@@ -350,7 +375,7 @@
   });
   await openDB();
   let restored=false;
-  try {const draft=await dbRequest('project','get','draft');if(draft){const media=new Map();for(const a of draft.assets){const blob=await dbRequest('media','get',a.id);if(blob)media.set(a.id,blob);}await installProject(draft,media);restored=true;}}
+  try {const draft=await dbRequest('project','get','draft');if(draft){const media=new Map();for(const a of draft.assets){const blob=await dbRequest('media','get',a.id).catch(()=>null);if(blob)media.set(a.id,blob);}await installProject(draft,media);restored=true;}}
   catch {toast('The last draft could not be restored. Your saved .traverse projects can still be opened.');}
   if(!restored)await installProject(T.demo());
   // Expose an intentionally small inspection surface for diagnostics and offline QA.
