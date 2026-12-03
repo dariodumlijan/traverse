@@ -33,7 +33,7 @@
   const time = n => `${String(Math.floor((Number(n)||0)/60)).padStart(2,'0')}:${String(Math.floor((Number(n)||0)%60)).padStart(2,'0')}`;
   const duration = n => `${(Number(n)||0).toFixed(1)}s`;
   let toastTimer, menu;
-  function toast(message) { const el=$('#toast'); el.textContent=message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),4500); }
+  function toast(message) { if(state.player)return; const el=$('#toast'); el.textContent=message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),4500); }
   function checkpoint() { state.history.push(JSON.stringify(state.project)); if(state.history.length>40)state.history.shift(); state.future=[]; updateHistory(); }
   function updateHistory() { $('#undo-button').disabled=!state.history.length; $('#redo-button').disabled=!state.future.length; }
   async function history(direction) {
@@ -215,7 +215,7 @@
         if(!globalThis.TraverseRuntime)throw new Error('Playback source is missing. Run npm run build to restore runtime-source.js.');
         for(const [name,data] of Object.entries(globalThis.TraverseRuntime))entries.push({name,data});
         entries.push({name:'project.js',data:`window.TRAVERSE_PROJECT=${JSON.stringify(snapshot).replace(/</g,'\\u003c')};\n`});
-        entries.push({name:'READ ME.txt',data:'TRAVERSE — OFFLINE PRESENTATION\n\nExtract this entire ZIP into one folder, then open index.html in Chrome, Edge, Firefox or Safari. No internet or server is required. Keep the media folders beside index.html.\n\nClick Start, then use Right / Space / Page Down for Next. Next is queued once, until the current loop ends. Left / Page Up returns to the previous scene immediately. F toggles fullscreen. G selects a scene. Number + Enter jumps directly. Escape exits fullscreen.\n\nYou can reopen this ZIP in the Traverse editor to edit it. Videos are muted by design. Matching clip endpoints are required for an invisible cut.\n'});
+        entries.push({name:'READ ME.txt',data:'TRAVERSE — OFFLINE PRESENTATION\n\nExtract this entire ZIP into one folder, then open index.html in Chrome, Edge, Firefox or Safari. No internet or server is required. Keep the media folders beside index.html.\n\nClick Start, then use Right / Space / Page Down for Next. Next is queued once, until the current loop ends. Left / Page Up returns to the previous scene immediately. Click anywhere also advances. F toggles fullscreen. Number + Enter jumps directly. Escape exits fullscreen. Playback has no HUD; mouse movement and navigation never reveal controls.\n\nYou can reopen this ZIP in the Traverse editor to edit it. Videos are muted by design. Matching clip endpoints are required for an invisible cut.\n'});
       }
       const archive=await T.zip(entries);download(archive,`${slug()}${playback?'-offline.zip':'.traverse'}`);$('#modal').close();
       toast(playback?'Offline export ready. Extract the ZIP, then open index.html.':'Project saved with all local media included.');
@@ -234,38 +234,34 @@
     }catch(e){$('#modal').close();toast(e.message);}finally{$('#project-input').value='';}
   }
   function exportDialog(){showModal('Take your story anywhere',`<p class="modal-copy">Everything you need. Nothing connected. Export your presentation with its videos, ready to play offline.</p><div class="export-options"><button class="export-option" data-action="export-playback">${icon('film')}<strong>Offline presentation</strong><span>Fullscreen player, local videos, and your project in one portable folder.</span><small>DOWNLOAD .ZIP</small></button><button class="export-option" data-action="export-json">${icon('sliders')}<strong>JSON configuration</strong><span>An editable scene manifest. Media files are referenced by their local paths.</span><small>DOWNLOAD .JSON</small></button></div><p class="modal-notice">To keep editing later, use Save project in the top bar. The .traverse file includes all your media.</p>`);}
-  function help(){showModal('A few keys. A whole new perspective.',`<p class="modal-copy">Standard presentation clickers work with Page Up and Page Down. During a presentation:</p>${[['Next scene (queued once)','Space','Right','Page Down'],['Previous scene (immediate)','Left','Page Up'],['Choose a scene','G'],['Jump directly to a scene','1–200','Enter'],['Fullscreen','F'],['Pause / resume','P'],['Playback diagnostics','D'],['Cancel a queued transition','Backspace'],['Close preview / exit fullscreen','Esc'],['Save project in the editor','Ctrl / ⌘','S'],['Undo / redo in the editor','Ctrl / ⌘','Z / Shift Z']].map(([label,...keys])=>`<div class="shortcut-row"><span>${label}</span><span>${keys.map(k=>`<kbd>${k}</kbd>`).join('')}</span></div>`).join('')}<p class="modal-notice">Next waits for the current loop to finish. Extra Next presses while queued or moving are ignored. Previous and direct scene selection cut immediately after the destination is ready.</p>`);}
-  let idleControlsTimer,numberBuffer='',numberTimer,transitionPreview=false;
-  function showControls(){const shell=$('#preview-dialog .presentation-shell');shell.classList.remove('hide-controls');clearTimeout(idleControlsTimer);if($('#scene-picker').hidden)idleControlsTimer=setTimeout(()=>shell.classList.add('hide-controls'),3500);}
+  function help(){showModal('A few keys. A whole new perspective.',`<p class="modal-copy">Standard presentation clickers work with Page Up and Page Down. During a presentation:</p>${[['Next scene (queued once)','Click','Space','Right','Page Down'],['Previous scene (immediate)','Left','Page Up'],['Jump directly to a scene','1–200','Enter'],['Fullscreen','F'],['Pause / resume','P'],['Cancel a queued transition','Backspace'],['Close preview / exit fullscreen','Esc'],['Save project in the editor','Ctrl / ⌘','S'],['Undo / redo in the editor','Ctrl / ⌘','Z / Shift Z']].map(([label,...keys])=>`<div class="shortcut-row"><span>${label}</span><span>${keys.map(k=>`<kbd>${k}</kbd>`).join('')}</span></div>`).join('')}<p class="modal-notice">Next waits for the current loop to finish. Extra Next presses while queued or moving are ignored. Previous and direct scene selection cut immediately after the destination is ready.</p>`);}
+  let playbackControls=null,playbackError=null,closingPreview=false,transitionPreview=false;
   async function startPreview(fullscreen=false,transition=false) {
     if(!current().loop)return toast('Add a background loop before previewing.');
     if(fullscreen&&state.project.scenes.some(s=>!s.loop))return toast('Add a background loop to every scene before presenting. Individual scenes can still be previewed.');
     if(transition&&state.index===state.project.scenes.length-1)return toast('This is the final scene. Add another scene to preview a transition.');
     if(transition&&!state.project.scenes[state.index+1]?.loop)return toast('Add a background loop to the next scene before previewing its transition.');
-    state.editor?.dispose();state.editor=null;$('#preview-dialog').showModal();$('#presentation-name').textContent=state.project.name;$('#presentation-error').hidden=true;
-    transitionPreview=transition;state.player=new T.Player($('#presentation-stage'),state.project,resolve);
-    let diagnostics=$('#preview-diagnostics');if(!diagnostics){diagnostics=document.createElement('pre');diagnostics.id='preview-diagnostics';diagnostics.className='playback-diagnostics';$('#preview-dialog .presentation-shell').append(diagnostics);}diagnostics.hidden=true;
-    for(const type of ['scene','queued','transition','waiting','ready'])state.player.addEventListener(type,updatePresentation);
-    state.player.addEventListener('time',e=>{$('#presentation-progress').style.width=`${e.detail.duration?e.detail.time/e.detail.duration*100:0}%`;if(!diagnostics.hidden)diagnostics.textContent=state.player.diagnosticText();});
-    state.player.addEventListener('error',e=>{$('#presentation-error').textContent=e.detail.message;$('#presentation-error').hidden=false;});
-    state.player.addEventListener('scene',()=>{if(transitionPreview){transitionPreview=false;state.player.next();}});
-    $('#scene-picker').innerHTML=state.project.scenes.map((s,i)=>`<button data-action="jump-scene" data-index="${i}"><span>${String(i+1).padStart(2,'0')}</span>${esc(s.name)}</button>`).join('');
-    $('#scene-picker').hidden=true;updatePresentation();showControls();
-    if(fullscreen)try{await $('#preview-dialog').requestFullscreen();}catch{toast('Fullscreen is unavailable. The presentation is open in this window.');}
-    state.player.start(state.index);
+    state.editor?.dispose();state.editor=null;
+    clearTimeout(toastTimer);$('#toast').classList.remove('show');closeMenu();
+    $('#preview-dialog').showModal();
+    transitionPreview=transition;playbackError=null;
+    const player=new T.Player($('#presentation-stage'),state.project,resolve);state.player=player;
+    player.addEventListener('error',e=>{playbackError=e.detail.message;console.error('Traverse playback:',playbackError);});
+    player.addEventListener('scene',()=>{if(transitionPreview){transitionPreview=false;player.next();}});
+    playbackControls=T.bindPresentationControls({keyboardTarget:document,surface:$('#preview-dialog'),getPlayer:()=>state.player,toggleFullscreen:fullscreen});
+    if(fullscreen)try{await $('#preview-dialog').requestFullscreen();}catch(error){console.warn('Traverse fullscreen is unavailable:',error);}
+    if(state.player===player)player.start(state.index);
   }
-  function updatePresentation(e) {
-    if(!state.player)return;const m=state.player.machine;
-    $('#presentation-index').textContent=`${String(m.index+1).padStart(2,'0')} / ${String(state.project.scenes.length).padStart(2,'0')}`;
-    $('#presentation-scene').textContent=state.project.scenes[m.index].name;
-    const labels={idle:'Idle loop',queued:'Queued · waiting for loop',transition:'Camera moving'};
-    $('#presentation-state').textContent=e?.type==='waiting'?'Preparing next clip…':labels[m.state];
-    $('#next-button').disabled=m.state!=='idle'||m.index===state.project.scenes.length-1;
-    $('#next-button').innerHTML=m.state==='queued'?'Transition queued':m.state==='transition'?'Moving to next scene':m.index===state.project.scenes.length-1?'Final scene':`Next scene${icon('next')}`;
-    $('#scene-picker').querySelectorAll('button').forEach(b=>b.classList.toggle('current',Number(b.dataset.index)===m.index));
+  async function closePreview(){
+    if(closingPreview||!state.player)return;closingPreview=true;
+    playbackControls?.dispose();playbackControls=null;
+    if(document.fullscreenElement)try{await document.exitFullscreen();}catch{}
+    state.player.dispose();state.player=null;$('#preview-dialog').close();$('#presentation-stage').replaceChildren();mountEditor();
+    closingPreview=false;if(playbackError)toast(playbackError);
   }
-  async function closePreview(){if(document.fullscreenElement)try{await document.exitFullscreen();}catch{}clearTimeout(idleControlsTimer);state.player?.dispose();state.player=null;$('#preview-dialog').close();$('#presentation-stage').replaceChildren();mountEditor();}
-  async function fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('#preview-dialog').requestFullscreen();}catch{toast('Your browser did not allow fullscreen.');}}
+  async function fullscreen(){
+    if(document.fullscreenElement)await document.exitFullscreen();else await $('#preview-dialog').requestFullscreen();
+  }
   async function action(name,button){
     if(['duplicate-scene','delete-scene','move-up','move-down'].includes(name))return mutateScenes(name,Number(button.dataset.index));
     switch(name){
@@ -301,11 +297,7 @@
       case 'remove-transition':checkpoint();current().transition=null;renderInspector();changed();state.editor?.warm();break;
       case 'help':help();break;
       case 'close-modal':$('#modal').close();break;
-      case 'next':state.player?.next();showControls();break;
-      case 'previous':state.player?.previous();showControls();break;
-      case 'fullscreen':await fullscreen();break;
-      case 'scene-picker':$('#scene-picker').hidden=!$('#scene-picker').hidden;showControls();break;
-      case 'jump-scene':state.player?.jump(Number(button.dataset.index));$('#scene-picker').hidden=true;$('#presentation-error').hidden=true;showControls();break;
+
     }
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!b.disabled){e.stopPropagation();action(b.dataset.action,b).catch(error=>toast(error.message));return;}if(menu&&!e.target.closest('.scene-menu'))closeMenu();const card=e.target.closest('[data-scene]');if(card)selectScene(Number(card.dataset.scene));});
@@ -341,25 +333,12 @@
   document.addEventListener('dragleave',e=>e.target.closest('[data-drop]')?.classList.remove('drag-over'));
   document.addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));const files=[...e.dataTransfer.files];if(/\.(traverse|zip|json)$/i.test(files[0].name))openProject(files[0]);else importMedia(files,e.target.closest('[data-drop]')?.dataset.drop||'library');});
   $('#preview-dialog').addEventListener('cancel',e=>{e.preventDefault();closePreview();});
-  $('#preview-dialog').addEventListener('pointermove',showControls);
-  $('#preview-dialog').addEventListener('pointerdown',showControls);
   $('#modal').addEventListener('click',e=>{if(e.target===$('#modal')){const r=$('#modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('#modal').close();}});
   document.addEventListener('keydown',e=>{
+    if(state.player)return; // The shared presentation input handler runs without drawing UI.
     const typing=e.target.matches('input,textarea,select,[contenteditable=true]');
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();packageProject();return;}
     if(typing)return;
-    if(state.player){
-      if((e.key===' '||e.key==='Enter')&&e.target.closest('button')&&!numberBuffer)return;
-      if(['ArrowRight','PageDown',' ','Enter'].includes(e.key)){e.preventDefault();if(e.key==='Enter'&&numberBuffer){const index=Number(numberBuffer)-1;if(index>=0&&index<state.project.scenes.length)state.player.jump(index);else toast('That scene is not in this presentation.');numberBuffer='';}else state.player.next();showControls();}
-      else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();state.player.previous();showControls();}
-      else if(e.key.toLowerCase()==='f'){e.preventDefault();fullscreen();}
-      else if(e.key.toLowerCase()==='p'){e.preventDefault();state.player.togglePause();toast(state.player.paused?'Playback paused':'Playback resumed');}
-      else if(e.key.toLowerCase()==='d'){e.preventDefault();const el=$('#preview-diagnostics');el.hidden=!el.hidden;el.textContent=state.player.diagnosticText();}
-      else if(e.key.toLowerCase()==='g'){e.preventDefault();$('#scene-picker').hidden=!$('#scene-picker').hidden;showControls();}
-      else if(e.key==='Backspace'){e.preventDefault();state.player.cancelQueue();showControls();}
-      else if(/^\d$/.test(e.key)){numberBuffer=(numberBuffer+e.key).slice(-3);clearTimeout(numberTimer);numberTimer=setTimeout(()=>numberBuffer='',3000);toast(`Scene ${numberBuffer} · press Enter`);}
-      return;
-    }
     if($('#modal').open)return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();history(e.shiftKey?'redo':'undo');}
     else if(e.key==='?')help();
@@ -375,5 +354,5 @@
   catch {toast('The last draft could not be restored. Your saved .traverse projects can still be opened.');}
   if(!restored)await installProject(T.demo());
   // Expose an intentionally small inspection surface for diagnostics and offline QA.
-  globalThis.TraverseStudio={get project(){return state.project;},get editor(){return state.editor;},get player(){return state.player;}};
+  globalThis.TraverseStudio={get project(){return state.project;},get editor(){return state.editor;},get player(){return state.player;},get playbackError(){return playbackError;}};
 })();

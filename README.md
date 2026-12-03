@@ -20,7 +20,7 @@ Open `http://127.0.0.1:4173`. There is nothing to install. `player.html` opens t
 2. Select a scene. Import a background MP4 into **Background loop**. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
 3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. An outgoing transition stays attached to its scene when reordered; check its visual match to the new destination.
 4. Click text on the canvas or open the **Text** tab. Drag to position it, or set its exact percentage coordinates. Edit content, width, system font, size, weight, color, alignment, opacity, spacing, and entry / exit fades. Text is independent of the video.
-5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen.
+5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. Playback shows only the video and your text: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
 6. **Save project** downloads a `.traverse` archive with the editable JSON and every media file. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
 7. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
 
@@ -30,17 +30,15 @@ Edits autosave to this browser's IndexedDB when available, including imported me
 
 | Key | Action |
 | --- | --- |
-| Space, Right, Page Down, Enter | Queue one Next |
+| Click anywhere, Space, Right, Page Down, Enter | Queue one Next |
 | Left, Page Up | Previous scene, immediately when ready |
-| G | Open scene selection |
 | Scene number, Enter | Jump directly to a scene |
 | F | Toggle fullscreen |
 | P | Pause / resume |
-| D | Playback diagnostic overlay |
 | Backspace | Cancel a queued transition |
 | Escape | Exit fullscreen; return from editor preview |
 
-Standard clickers sending Page Up / Page Down work without setup. In the editor, Ctrl/Command S saves and Ctrl/Command Z or Shift Z undoes / redoes. Arrow keys select adjacent scenes. Tab and Enter operate controls.
+Standard clickers sending Page Up / Page Down or left mouse clicks work without setup. Pause, queue cancellation and numeric scene selection are silent. G, D and ? do not open overlays during playback. Use the editor's Keyboard shortcuts command for the key reference. Playback errors hold the existing picture and are recorded in the browser console; editor previews report them after returning to the editor. In the editor, Ctrl/Command S saves and Ctrl/Command Z or Shift Z undoes / redoes. Arrow keys select adjacent scenes. Tab and Enter operate controls.
 
 ## Playback behavior
 
@@ -78,6 +76,7 @@ FFmpeg is only for preparing assets, never needed for playback. Other aspect rat
 | File | Purpose |
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | Local visual editor, IndexedDB drafts, scene management, import / export |
+| `core/controls.js` | Shared keyboard and click input without presentation UI |
 | `core/machine.js` | Media-independent idle / queued / transition state machine |
 | `core/player.js`, `playback.css` | Two-video playback and independently rendered text |
 | `core/model.js` | Project validation and text settings |
@@ -99,7 +98,7 @@ Before a live presentation, test the actual exported folder on the actual laptop
 - Remain on each idle for at least 10 minutes. Watch for drift or a visible loop seam.
 - Queue Next near the start, middle and end of an idle. Rapidly press Next 20 times: only one scene must advance. Check transitions are played once and the destination keeps looping.
 - Test Previous, direct selection, queue cancellation, pause and fullscreen with the physical clicker.
-- Press D for active buffer, standby readiness, resolution, total and dropped video frames. The exported player's `TraversePlayback.player.diagnostics()` exposes the same data in browser developer tools. If frames drop consistently, reduce the bitrate or resolution and retest. Check memory use during a full-length rehearsal.
+- Inspect `TraversePlayback.player.diagnostics()` in browser developer tools for active buffer, standby readiness, resolution, total and dropped video frames. The editor preview exposes the same data at `TraverseStudio.player.diagnostics()`; no diagnostics overlay is drawn on the presentation. If frames drop consistently, reduce the bitrate or resolution and retest. Check memory use during a full-length rehearsal.
 - Save a `.traverse`, reopen it, and compare text, scene order and imported media. Export it again and play it from another local folder.
 
 Real-browser visual continuity and six-year-old laptop performance remain hardware acceptance checks; automated tests alone do not establish those guarantees.
