@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171a1c"><meta name="description" content="A local-first studio for cinematic presentations. Build a continuous story, one scene at a time.">
+  <title>Traverse — Cinematic presentation studio</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Traverse studio"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>traverse<span class="brand-divider"></span><span class="brand-label">STUDIO</span></a>
+    <div class="project-identity"><button id="project-name" title="Rename presentation">The Alpine Passage</button><span class="save-state" id="save-state"><span></span>Saved locally</span></div>
+    <nav class="header-actions" aria-label="Project actions">
+      <button class="icon-button" data-action="new" aria-label="New presentation" title="New presentation"><i data-icon="file-plus"></i></button>
+      <button class="icon-button" data-action="open" aria-label="Open project" title="Open project"><i data-icon="folder"></i></button>
+      <button class="icon-button" data-action="save" aria-label="Save project" title="Save project (Ctrl/⌘ S)"><i data-icon="save"></i></button>
+      <span class="toolbar-divider"></span>
+      <button class="button quiet" data-action="export"><i data-icon="export"></i>Export</button>
+      <button class="button primary" data-action="present"><i data-icon="play"></i>Present</button>
+    </nav>
+  </header>
+  <div class="app-layout">
+    <aside class="scene-panel" aria-label="Scene list">
+      <div class="panel-title"><h1>Scenes <span id="scene-count">4</span></h1><button class="icon-button small" data-action="add-scene" title="Add scene" aria-label="Add scene"><i data-icon="plus"></i></button></div>
+      <div class="scene-list" id="scene-list"></div>
+      <button class="add-scene" data-action="add-scene"><i data-icon="plus"></i>Add scene</button>
+      <div class="sidebar-bottom"><button data-action="assets"><i data-icon="library"></i><span>Media library</span><span id="asset-count">7</span></button><button data-action="help"><i data-icon="keyboard"></i><span>Keyboard shortcuts</span><kbd>?</kbd></button></div>
+    </aside>
+    <main class="workspace">
+      <div class="workspace-toolbar"><div class="scene-breadcrumb"><i data-icon="layers"></i><span id="scene-number">SCENE 01</span><span class="slash">/</span><strong id="scene-title">The beginning</strong></div><div class="workspace-tools"><button class="icon-button small" data-action="undo" id="undo-button" title="Undo (Ctrl/⌘ Z)" aria-label="Undo"><i data-icon="undo"></i></button><button class="icon-button small" data-action="redo" id="redo-button" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo"><i data-icon="redo"></i></button><span class="toolbar-divider"></span><button class="button small quiet" data-action="preview"><i data-icon="play"></i>Preview</button></div></div>
+      <div class="canvas-workspace">
+        <div class="canvas-topline"><span><span class="live-dot"></span>SCENE PREVIEW</span><span>1920 × 1080 <span class="tiny-divider">|</span> 16:9</span></div>
+        <div class="canvas-wrap"><div id="editor-stage" class="editor-stage" tabindex="0" aria-label="Scene preview. Select and drag text to position it."></div><div class="canvas-empty" id="canvas-empty" hidden><i data-icon="film"></i><h2>Set the scene.</h2><p>Add a background loop to bring your story to life.</p><button class="button primary" data-action="import-loop">Import background</button></div></div>
+        <div class="canvas-controls"><div class="transport"><button class="icon-button" data-action="toggle-play" id="play-button" aria-label="Pause preview"><i data-icon="pause"></i></button><span id="time-current">00:00</span><span class="dim">/</span><span class="dim" id="time-total">00:08</span></div><input id="scrubber" class="scrubber" type="range" min="0" max="1000" value="0" aria-label="Preview position"><div class="canvas-control-end"><span class="loop-label"><i data-icon="repeat"></i>Idle loop</span><button class="icon-button" data-action="expand" aria-label="Expand preview" title="Expand preview"><i data-icon="expand"></i></button></div></div>
+        <div class="canvas-caption"><i data-icon="move"></i><span>Click any text to edit. Drag to find its place.</span><button data-action="add-text"><i data-icon="plus"></i>Add text</button></div>
+      </div>
+      <section class="sequence-panel" aria-label="Scene playback sequence"><div class="sequence-heading"><div><h2>A continuous story</h2><p>Your scene waits for you. The journey continues when you’re ready.</p></div><span class="sequence-badge"><i data-icon="mouse"></i>MANUAL ADVANCE</span></div><div class="sequence-flow"><div class="flow-step active"><span class="flow-icon"><i data-icon="repeat"></i></span><div><strong>Idle loop</strong><span>Plays continuously</span></div><span class="flow-current">NOW</span></div><span class="flow-connector"></span><div class="flow-step"><span class="flow-icon"><i data-icon="cursor"></i></span><div><strong>Next pressed</strong><span>Waits for loop to finish</span></div></div><span class="flow-connector"></span><div class="flow-step"><span class="flow-icon"><i data-icon="film"></i></span><div><strong>Transition</strong><span>Camera moves once</span></div></div><span class="flow-connector"></span><div class="flow-step"><span class="flow-icon"><i data-icon="repeat"></i></span><div><strong>Next scene</strong><span>Automatically loops</span></div></div></div><div class="sequence-footer"><span><i data-icon="shield"></i>Always offline. Always in your control.</span><button data-action="preview-transition">Preview transition<i data-icon="play"></i></button></div></section>
+      <footer class="workspace-status"><span id="editor-status"><span class="live-dot"></span>Ready to tell your story</span><span id="sample-label">Sample project <span class="tiny-divider">·</span> Replace with your own footage</span><span>100%<i data-icon="chevron-down"></i></span></footer>
+    </main>
+    <aside class="inspector" aria-label="Scene properties"><div class="inspector-tabs" role="tablist" aria-label="Properties"><button id="scene-tab" role="tab" aria-selected="true" data-action="scene-tab"><i data-icon="sliders"></i>Scene</button><button id="text-tab" role="tab" aria-selected="false" data-action="text-tab"><i data-icon="type"></i>Text <span id="text-count">3</span></button></div><div class="inspector-content" id="inspector-content"></div><div class="inspector-tip"><i data-icon="lightbulb"></i><p>A little stillness makes the movement feel extraordinary.</p></div></aside>
+  </div>
+  <input id="project-input" type="file" accept=".traverse,.zip,.json" hidden><input id="media-input" type="file" accept="video/mp4,.mp4" multiple hidden>
+  <dialog id="modal"><div class="modal-header"><h2 id="modal-title"></h2><button class="icon-button" data-action="close-modal" aria-label="Close dialog"><i data-icon="close"></i></button></div><div id="modal-content"></div></dialog>
+  <dialog id="preview-dialog" class="preview-dialog"><div class="presentation-shell"><div id="presentation-stage"></div><div class="presentation-top"><span class="brand"><span class="brand-mark"><i></i><i></i><i></i></span>traverse</span><span id="presentation-name"></span><button class="icon-button" data-action="close-preview" title="Return to editor (Esc)" aria-label="Return to editor"><i data-icon="close"></i></button></div><div class="presentation-error" id="presentation-error" hidden></div><div class="presentation-bottom"><div class="presentation-scene-info"><span id="presentation-index">01 / 04</span><strong id="presentation-scene">The beginning</strong><span class="playback-pill" id="presentation-state">Idle loop</span></div><div class="presentation-buttons"><button class="icon-button" data-action="previous" aria-label="Previous scene" title="Previous scene (Left)"><i data-icon="previous"></i></button><button class="button primary" data-action="next" id="next-button">Next scene<i data-icon="next"></i></button><button class="icon-button" data-action="scene-picker" title="Select scene (G)" aria-label="Select scene"><i data-icon="grid"></i></button><button class="icon-button" data-action="fullscreen" aria-label="Toggle fullscreen" title="Fullscreen (F)"><i data-icon="expand"></i></button></div></div><div class="presentation-progress"><span id="presentation-progress"></span></div><div id="scene-picker" class="scene-picker" hidden></div></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/zip.js"></script><script src="runtime-source.js"></script><script src="app.js"></script>
+</body>
+</html>

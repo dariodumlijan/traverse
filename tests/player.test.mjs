@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../core/model.js';import '../core/machine.js';import '../core/player.js';
+const T=globalThis.Traverse;
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+class Classes{constructor(){this.s=new Set();}add(...s){s.forEach(x=>this.s.add(x));}remove(...s){s.forEach(x=>this.s.delete(x));}contains(s){return this.s.has(s);}}
+class Element extends EventTarget{
+  constructor(){super();this.classList=new Classes();this.style={setProperty(k,v){this[k]=v;}};this.dataset={};this.children=[];}
+  append(el){this.children.push(el);el.parent=this;}
+  replaceChildren(){this.children=[];}
+  setAttribute(){}
+  removeAttribute(){}
+  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
+  querySelector(){return null;}
+  querySelectorAll(){return [];}
+}
+class Video extends Element{
+  constructor(){super();this._time=0;this.duration=8;this.readyState=0;this.paused=true;this.playCount=0;}
+  get currentTime(){return this._time;}
+  set currentTime(t){this._time=t;queueMicrotask(()=>this.dispatchEvent(new Event('seeked')));}
+  load(){if(!this.src)return;this.readyState=0;const fail=this.failNextLoad||this.src.includes('broken');this.failNextLoad=false;if(!this.src.includes('slow'))queueMicrotask(()=>{this.readyState=2;this.dispatchEvent(new Event(fail?'error':'loadeddata'));});}
+  release(){this.readyState=2;this.dispatchEvent(new Event('loadeddata'));}
+  async play(){this.paused=false;this.playCount++;}
+  pause(){this.paused=true;}
+  requestVideoFrameCallback(fn){queueMicrotask(()=>fn(0,{}));return 1;}
+  cancelVideoFrameCallback(){}
+}
+globalThis.document={createElement:tag=>tag==='video'?new Video():new Element()};
+globalThis.CSS={escape:s=>s};
+
+test('real player orchestration alternates exactly two buffers across idle → queued → transition → idle',async()=>{
+  const stage=new Element(),p=new T.Player(stage,T.demo(),id=>id);
+  await p.start();await flush();assert.equal(p.videos.length,2);assert.equal(stage.children.length,4);assert.equal(p.active,0);assert.equal(p.videos[0].loop,true);
+  assert.equal(p.next(),true);for(let i=0;i<20;i++)assert.equal(p.next(),false);
+  assert.equal(p.videos[0].loop,false);assert.equal(p.active,0);assert.equal(p.machine.index,0);
+  await p.boundary();await flush();assert.equal(p.active,1);assert.equal(p.machine.state,'transition');assert.equal(p.videos[1].loop,false);assert.equal(p.machine.index,0);
+  assert.equal(p.videos[0].paused,true);assert.equal(p.records[0].id,'idle-2');
+  await p.boundary();await flush();assert.equal(p.active,0);assert.equal(p.machine.state,'idle');assert.equal(p.machine.index,1);assert.equal(p.videos[0].loop,true);
+  assert.equal(p.videos.filter(v=>v.classList.contains('is-active')).length,1);p.dispose();assert.equal(stage.children.length,0);
+});
+test('slow standby keeps the current loop visible and retries only at a later boundary',async()=>{
+  const p=new T.Player(new Element(),T.demo(),id=>id==='transition-1'?'slow-transition':id);
+  await p.start();assert.equal(p.next(),true);const current=p.videos[p.active];
+  await p.boundary();assert.equal(p.machine.state,'queued');assert.equal(p.active,0);assert.equal(current.classList.contains('is-active'),true);assert.equal(current.paused,false);
+  p.videos[1].release();await flush();await p.boundary();assert.equal(p.machine.state,'transition');assert.equal(p.active,1);p.dispose();
+});
+test('preload decode failures preserve the visible scene and report a useful error',async()=>{
+  const p=new T.Player(new Element(),T.demo(),id=>id==='transition-1'?'broken':id),errors=[];
+  p.addEventListener('error',e=>errors.push(e.detail.message));await p.start();await flush();
+  assert.equal(p.active,0);assert.equal(p.videos[0].classList.contains('is-active'),true);assert.match(errors[0],/decode/);p.dispose();
+});
+test('direct selection during a queued advance resets the destination and loop mode',async()=>{
+  const p=new T.Player(new Element(),T.demo(),id=>id);await p.start();await flush();p.next();await p.jump(3);await flush();
+  assert.equal(p.machine.index,3);assert.equal(p.machine.state,'idle');assert.equal(p.machine.target,null);assert.equal(p.videos[p.active].loop,true);assert.equal(p.next(),false);p.dispose();
+});
+test('cancel restores native looping and pause toggles without navigation',async()=>{
+  const p=new T.Player(new Element(),T.demo(),id=>id);assert.equal(p.next(),false);await p.start();p.next();p.cancelQueue();assert.equal(p.machine.state,'idle');assert.equal(p.videos[p.active].loop,true);
+  p.togglePause();assert.equal(p.videos[p.active].paused,true);p.togglePause();assert.equal(p.videos[p.active].paused,false);assert.equal(p.machine.index,0);p.dispose();
+});
+test('a transient decode failure can retry the same file and continue at a boundary',async()=>{
+  const p=new T.Player(new Element(),T.demo(),id=>id);p.videos[1].failNextLoad=true;
+  await p.start();await flush();assert.equal(p.records[1].ready,false);
+  await p.prepare(1,'transition-1');assert.equal(p.records[1].ready,true);
+  p.next();await p.boundary();assert.equal(p.machine.state,'transition');assert.equal(p.active,1);p.dispose();
+});
+test('Previous during the first camera movement cancels it and returns to the first idle',async()=>{
+  const p=new T.Player(new Element(),T.demo(),id=>id);await p.start();await flush();p.next();await p.boundary();await flush();
+  assert.equal(p.machine.state,'transition');await p.previous();assert.equal(p.machine.index,0);assert.equal(p.machine.state,'idle');assert.equal(p.videos[p.active].loop,true);p.dispose();
+});
+test('browsers without video frame callbacks still wait for decoded data and swap two buffers',async()=>{
+  globalThis.requestAnimationFrame=callback=>queueMicrotask(callback);
+  const p=new T.Player(new Element(),T.demo(),id=>id);p.videos.forEach(v=>v.requestVideoFrameCallback=null);
+  await p.start();await flush();p.next();await p.boundary();await flush();await p.boundary();
+  assert.equal(p.machine.index,1);assert.equal(p.machine.state,'idle');assert.equal(p.videos.filter(v=>v.classList.contains('is-active')).length,1);p.dispose();
+});

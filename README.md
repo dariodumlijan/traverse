@@ -1,0 +1,109 @@
+# Traverse Studio
+
+A local cinematic presentation editor and a separate, two-video playback engine. HTML, CSS and plain JavaScript. No runtime dependencies, network requests to third parties, accounts, or backend.
+
+## Open the studio
+
+Open **index.html** directly in a modern desktop browser. This also works with the internet disconnected. No installation or build is needed; the generated export sources are included.
+
+For development, Node 18 or newer can serve the same files:
+
+```sh
+npm run dev
+```
+
+Open `http://127.0.0.1:4173`. There is nothing to install. `player.html` opens the separate player with the sample project.
+
+## Make a presentation
+
+1. Use the sample project or choose **New presentation** in the top bar.
+2. Select a scene. Import a background MP4 into **Background loop**. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
+3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. An outgoing transition stays attached to its scene when reordered; check its visual match to the new destination.
+4. Click text on the canvas or open the **Text** tab. Drag to position it, or set its exact percentage coordinates. Edit content, width, system font, size, weight, color, alignment, opacity, spacing, and entry / exit fades. Text is independent of the video.
+5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen.
+6. **Save project** downloads a `.traverse` archive with the editable JSON and every media file. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
+7. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
+
+Edits autosave to this browser's IndexedDB when available, including imported media. This is a working draft, not a backup. Save a `.traverse` copy before changing browsers or computers. JSON imports resolve media paths relative to the editor; use the portable archive for presentations containing files elsewhere on disk. Save and export use an uncompressed ZIP because MP4s are already compressed. Archives are limited to 4 GB and use memory during packaging; for older laptops, keep projects substantially smaller. Individual video imports are limited to 1 GB.
+
+## Presentation keys
+
+| Key | Action |
+| --- | --- |
+| Space, Right, Page Down, Enter | Queue one Next |
+| Left, Page Up | Previous scene, immediately when ready |
+| G | Open scene selection |
+| Scene number, Enter | Jump directly to a scene |
+| F | Toggle fullscreen |
+| P | Pause / resume |
+| D | Playback diagnostic overlay |
+| Backspace | Cancel a queued transition |
+| Escape | Exit fullscreen; return from editor preview |
+
+Standard clickers sending Page Up / Page Down work without setup. In the editor, Ctrl/Command S saves and Ctrl/Command Z or Shift Z undoes / redoes. Arrow keys select adjacent scenes. Tab and Enter operate controls.
+
+## Playback behavior
+
+The engine creates exactly **two HTML video elements**. The editor releases its videos while the presentation preview is open.
+
+```text
+Idle (native loop)
+    Next → queued (disable loop; ignore further Next inputs)
+        End of current cycle → transition (one play)
+            End of transition → next idle (native loop)
+```
+
+The standby element preloads the outgoing transition during idle. When the transition becomes active, the old element prepares the destination idle. A decoded-frame callback gates each visibility swap; browsers without that API use loaded video data and two animation frames. The old visible element remains in place until the incoming clip is ready. See the [video frame callback specification](https://wicg.github.io/video-rvfc/) for the browser API.
+
+If the next clip is not ready at the queued boundary, the current loop repeats and the queue is retained. If the destination idle is still loading at the end of the camera movement, its last frame stays visible. Media errors are shown with instructions to reselect or reimport a clip. No transition is played twice automatically. Missing optional transition clips cause a direct switch to the next idle at the boundary. The last scene loops indefinitely.
+
+Previous and direct navigation preload and then cut to the selected idle; reverse camera movements are not synthesized. Videos are muted by design. Idle audio would otherwise repeat and click at boundaries.
+
+## Preparing footage
+
+Use the **same resolution, frame rate, color treatment and camera endpoints** for a loop and its adjacent transitions. A seamless loop needs matching first and last views. Its outgoing movement should start there and end on the destination loop's first view. The engine can avoid clearing the picture, but cannot repair mismatched source footage.
+
+For the intended office laptop, start with **1920 × 1080, 24 or 30 fps, H.264, yuv420p, SDR**, with no audio, a moderate bitrate, and a keyframe at the start. Avoid 4K, 60 fps, HDR and HEVC for the initial hardware test. A suggested development-side encoding command:
+
+```sh
+ffmpeg -i input.mp4 -an -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p" -r 24 -c:v libx264 -profile:v high -level 4.1 -crf 20 -preset medium -g 48 -movflags +faststart output.mp4
+```
+
+FFmpeg is only for preparing assets, never needed for playback. Other aspect ratios are cropped to fill the 16:9 canvas. Browser hardware decoding depends on the device, browser, driver and codec; it cannot be forced by JavaScript.
+
+## Configuration and code
+
+`example-project.json` is a complete editable manifest. Scene `loop`, `transition` and `poster` values reference asset IDs. Asset paths are local and relative. Text coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
+
+| File | Purpose |
+| --- | --- |
+| `index.html`, `styles.css`, `app.js` | Local visual editor, IndexedDB drafts, scene management, import / export |
+| `core/machine.js` | Media-independent idle / queued / transition state machine |
+| `core/player.js`, `playback.css` | Two-video playback and independently rendered text |
+| `core/model.js` | Project validation and text settings |
+| `core/zip.js` | Portable ZIP writing / reading with CRC checks, no library |
+| `player.html`, `player-style.css`, `player-ui.js` | Separate offline presentation interface |
+| `runtime-source.js` | Generated player source for export without fetch or a server |
+| `demo-media.js` | Lazy-loaded sample bytes, used only to save / export samples from `file://` |
+| `scripts/make-demo.py` | Optional FFmpeg sample regeneration |
+
+After changing player sources, run `npm run prepare:runtime`. `npm run build` updates generated sources and creates a distributable `dist/` folder. No bundler or package installation is needed.
+
+## Verification
+
+Run `npm test` for state-machine behavior, two-buffer orchestration, delayed preparation, decode failure handling, direct navigation, pause, project validation and binary archive round trips. These automated media tests use simulated video elements; they verify orchestration, not a real browser compositor or hardware decoding. `python3 scripts/check-media.py` checks the bundled clips using FFprobe / FFmpeg, including loop closure and transition endpoint similarity.
+
+Before a live presentation, test the actual exported folder on the actual laptop:
+
+- Disconnect the network and open the exported `index.html` from disk.
+- Remain on each idle for at least 10 minutes. Watch for drift or a visible loop seam.
+- Queue Next near the start, middle and end of an idle. Rapidly press Next 20 times: only one scene must advance. Check transitions are played once and the destination keeps looping.
+- Test Previous, direct selection, queue cancellation, pause and fullscreen with the physical clicker.
+- Press D for active buffer, standby readiness, resolution, total and dropped video frames. The exported player's `TraversePlayback.player.diagnostics()` exposes the same data in browser developer tools. If frames drop consistently, reduce the bitrate or resolution and retest. Check memory use during a full-length rehearsal.
+- Save a `.traverse`, reopen it, and compare text, scene order and imported media. Export it again and play it from another local folder.
+
+Real-browser visual continuity and six-year-old laptop performance remain hardware acceptance checks; automated tests alone do not establish those guarantees.
+
+## Sample attribution
+
+The four 1080p loops and three movements are lightweight, photo-based camera simulations, not AI-generated environment videos. Replace them with your own clean looping footage. The underlying alpine photograph is bundled locally from [this Unsplash image](https://images.unsplash.com/photo-1470770841072-f978cf4d019e). The reference URL is documentation only; the bundled app never requests it. No generated AI image assets are used.
