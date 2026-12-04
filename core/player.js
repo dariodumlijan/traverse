@@ -138,19 +138,21 @@
       } catch (e) { if (epoch === this.epoch && !this.disposed) { this.switching = false; this.fail(e); } }
     }
     warm() {
-      const index = this.machine.index, s = this.project.scenes[index];
-      const id = s.transition || this.project.scenes[index+1]?.loop;
+      const index = this.machine.index, target = this.machine.target ?? index+1;
+      const id = this.machine.transition || this.project.scenes[target]?.loop;
       // Keep only nearby image decodes in memory during a long presentation.
-      const used = new Set(this.project.scenes.slice(index, index+2).flatMap(s => s.overlays.filter(o => o.type === 'image').map(o => o.asset)));
+      const used = new Set([this.project.scenes[index], this.project.scenes[target]].flatMap(s => (s?.overlays || []).filter(o => o.type === 'image').map(o => o.asset)));
       for (const [assetId, record] of this.overlayMedia) if (!used.has(assetId)) { record.cancel?.(); record.image.removeAttribute('src'); this.overlayMedia.delete(assetId); }
       if (!id) return;
       const slot = 1 - this.active, epoch = this.epoch;
-      Promise.all([this.prepare(slot, id), this.prepareOverlays(index+1)]).then(() => { if (epoch === this.epoch && !this.disposed) this.emit('ready'); })
+      Promise.all([this.prepare(slot, id), this.prepareOverlays(target)]).then(() => { if (epoch === this.epoch && !this.disposed) this.emit('ready'); })
         .catch(e => { if (epoch === this.epoch && !this.disposed) this.fail(e); });
     }
-    next() {
-      if (this.active < 0 || this.switching || !this.machine.next()) return false;
-      // Native looping is disabled only for an accepted Next, preserving this cycle.
+    next() { return this.queue(1); }
+    queue(direction) {
+      if (this.disposed || this.active < 0 || this.switching || !this.machine.queue(direction)) return false;
+      ++this.epoch; this.warm();
+      // Preserve the current cycle for either navigation direction.
       const image = this.records[this.active]?.kind === 'image';
       if (!image) this.videos[this.active].loop = false;
       this.emit('queued'); this.tick();
@@ -166,6 +168,8 @@
       return true;
     }
     previous() {
+      if (this.disposed || this.active < 0 || this.switching || this.machine.target !== null && this.machine.target < this.machine.index) return false;
+      if (this.machine.state === 'idle' && this.machine.index > 0 && this.project.scenes[this.machine.index].backwardTransition) return this.queue(-1);
       if (this.machine.index > 0) return this.jump(this.machine.index - 1);
       if (this.machine.state !== 'idle') return this.jump(0);
     }
@@ -175,7 +179,7 @@
       this.machine.jump(this.machine.index); ++this.epoch; this.switching = false;
       if (this.records[this.active]?.kind !== 'image') this.videos[this.active].loop = true;
       this.layer.classList.remove('depart'); this.layer.querySelectorAll('.scene-overlay').forEach(el => el.classList.remove('leave'));
-      this.emit('scene');
+      this.warm(); this.emit('scene');
     }
     tick() {
       if (this.records[this.active]?.kind === 'image') { this.emit('time', { time: 0, duration: 0, paused: this.paused, isStatic: true }); return; }
@@ -211,7 +215,7 @@
       }
       this.switching = true;
       try {
-        const idle = state === 'transition' || !this.project.scenes[this.machine.index].transition;
+        const idle = state === 'transition' || !this.machine.transition;
         if (idle) await this.prepareOverlays(this.machine.target);
         if (!(await this.activate(slot, idle, epoch))) return;
         if (state === 'transition') this.machine.finish(); else this.machine.boundary();

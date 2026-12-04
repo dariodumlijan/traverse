@@ -12,7 +12,7 @@
     return { id: uid(), type: 'image', asset, x: 10, y: 10, width: 30, opacity: 100, fadeIn: 600, fadeOut: 400, ...extra };
   }
   function scene(name = 'Untitled scene') {
-    return { id: uid(), name, loop: null, transition: null, poster: null, overlays: [overlay()] };
+    return { id: uid(), name, loop: null, transition: null, backwardTransition: null, poster: null, overlays: [overlay()] };
   }
   function demo() {
     const names = ['The beginning', 'Into the valley', 'A wider perspective', 'The way forward'];
@@ -47,11 +47,11 @@
     const scenes = raw.scenes.map(s => {
       if (!s || typeof s.id !== 'string' || ids.has(s.id)) throw new Error('Each scene needs a unique ID.');
       ids.add(s.id);
-      for (const key of ['loop', 'transition', 'poster']) if (s[key] && !seen.has(s[key])) throw new Error(`Missing asset for ${s.name || 'scene'}: ${key}.`);
-      if (s.transition && assetById.get(s.transition).type !== 'video/mp4') throw new Error('Camera transitions must be MP4 videos.');
+      for (const key of ['loop', 'transition', 'backwardTransition', 'poster']) if (s[key] && !seen.has(s[key])) throw new Error(`Missing asset for ${s.name || 'scene'}: ${key}.`);
+      for (const key of ['transition', 'backwardTransition']) if (s[key] && assetById.get(s[key]).type !== 'video/mp4') throw new Error('Camera transitions must be MP4 videos.');
       if (s.poster && !assetById.get(s.poster).type.startsWith('image/')) throw new Error('Scene posters must be images.');
       const overlayIds = new Set();
-      return { id: s.id, name: String(s.name || 'Untitled scene').slice(0, 160), loop: s.loop || null, transition: s.transition || null, poster: s.poster || null,
+      return { id: s.id, name: String(s.name || 'Untitled scene').slice(0, 160), loop: s.loop || null, transition: s.transition || null, backwardTransition: s.backwardTransition || null, poster: s.poster || null,
         overlays: (Array.isArray(s.overlays) ? s.overlays : []).slice(0, 50).map(o => {
           if (!o || (o.type && !['text', 'image'].includes(o.type))) throw new Error('Unsupported layer type in project.');
           const id = typeof o.id === 'string' && !overlayIds.has(o.id) ? o.id : uid(); overlayIds.add(id);

@@ -75,6 +75,44 @@ test('Previous during the first camera movement cancels it and returns to the fi
   const p=new T.Player(new Element(),T.demo(),id=>id);await p.start();await flush();p.next();await p.boundary();await flush();
   assert.equal(p.machine.state,'transition');await p.previous();assert.equal(p.machine.index,0);assert.equal(p.machine.state,'idle');assert.equal(p.videos[p.active].loop,true);p.dispose();
 });
+test('Previous uses the backward clip at the loop boundary with exactly two buffers and one advance',async()=>{
+  const project=T.demo();project.scenes[1].backwardTransition='transition-3';
+  const errors=[],p=new T.Player(new Element(),project,id=>id);p.addEventListener('error',e=>errors.push(e.detail.message));
+  await p.start(1);await flush();const active=p.active;
+  assert.equal(p.previous(),true);for(let i=0;i<20;i++){assert.equal(p.previous(),false);assert.equal(p.next(),false);}
+  assert.equal(p.active,active);assert.equal(p.machine.index,1);assert.equal(p.videos[active].loop,false);
+  await flush();assert.equal(p.records[1-active].id,'transition-3');
+  await p.boundary();await flush();assert.equal(p.machine.state,'transition');assert.equal(p.records[p.active].id,'transition-3');
+  assert.equal(p.previous(),false);assert.equal(p.records[1-p.active].id,'idle-1');
+  await p.boundary();await flush();assert.equal(p.machine.index,0);assert.equal(p.machine.state,'idle');
+  assert.equal(p.videos.length,2);assert.equal(p.videos[p.active].loop,true);assert.deepEqual(errors,[]);p.dispose();
+});
+test('canceling a backward queue restores the forward standby before Next',async()=>{
+  const project=T.demo();project.scenes[1].backwardTransition='transition-3';
+  const p=new T.Player(new Element(),project,id=>id);await p.start(1);await flush();
+  p.previous();p.cancelQueue();await flush();assert.equal(p.machine.index,1);assert.equal(p.machine.state,'idle');
+  assert.equal(p.videos[p.active].loop,true);assert.equal(p.records[1-p.active].id,'transition-2');
+  p.next();await flush();await p.boundary();await flush();assert.equal(p.records[p.active].id,'transition-2');
+  await p.boundary();assert.equal(p.machine.index,2);p.dispose();
+});
+test('slow or broken backward clips keep the current scene visible',async()=>{
+  for(const url of ['slow-backward','broken-backward']){
+    const project=T.demo();project.scenes[1].backwardTransition='transition-3';
+    const errors=[],p=new T.Player(new Element(),project,id=>id==='transition-3'?url:id);p.addEventListener('error',e=>errors.push(e.detail.message));
+    await p.start(1);await flush();const active=p.active;p.previous();await flush();await p.boundary();
+    assert.equal(p.active,active);assert.equal(p.machine.index,1);assert.equal(p.machine.state,'queued');
+    assert.equal(p.videos[active].classList.contains('is-active'),true);
+    if(url.startsWith('slow')){p.videos[1-active].release();await flush();await p.boundary();await flush();await p.boundary();assert.equal(p.machine.index,0);}
+    else {assert.match(errors.at(-1),/decode/);p.cancelQueue();assert.equal(p.machine.state,'idle');}
+    p.dispose();
+  }
+});
+test('Previous without a backward clip still switches directly and direct selection cancels a backward queue',async()=>{
+  const project=T.demo(),p=new T.Player(new Element(),project,id=>id);await p.start(2);await flush();
+  await p.previous();assert.equal(p.machine.index,1);assert.equal(p.machine.state,'idle');
+  project.scenes[1].backwardTransition='transition-3';p.previous();await p.jump(3);await flush();
+  assert.equal(p.machine.index,3);assert.equal(p.machine.target,null);assert.equal(p.machine.state,'idle');p.dispose();
+});
 test('browsers without video frame callbacks still wait for decoded data and swap two buffers',async()=>{
   globalThis.requestAnimationFrame=callback=>queueMicrotask(callback);
   const p=new T.Player(new Element(),T.demo(),id=>id);p.videos.forEach(v=>v.requestVideoFrameCallback=null);
@@ -83,6 +121,16 @@ test('browsers without video frame callbacks still wait for decoded data and swa
 });
 
 function stillProject(transition=false){const project=T.demo();project.scenes[0].loop='poster-1';project.scenes[0].transition=transition?'transition-1':null;project.scenes[1].loop='poster-2';project.scenes[0].overlays.forEach(o=>o.fadeOut=0);return project;}
+test('a static scene fades both layer types before its backward transition and decodes destination layers',async()=>{
+  const project=stillProject();project.scenes[1].backwardTransition='transition-3';
+  project.scenes[0].overlays.push(T.imageOverlay('poster-4'));
+  project.scenes[1].overlays=[T.overlay('Title',{fadeOut:10}),T.imageOverlay('poster-3',{fadeOut:30})];
+  const p=new T.Player(new Element(),project,id=>id);await p.start(1);await flush();p.previous();
+  assert.equal(p.machine.state,'queued');assert.equal(p.layer.children.every(el=>el.classList.contains('leave')),true);
+  await new Promise(resolve=>setTimeout(resolve,45));assert.equal(p.machine.state,'transition');
+  await p.boundary();assert.equal(p.machine.index,0);assert.equal(p.records[p.active].kind,'image');
+  assert.equal(p.overlayMedia.get('poster-4').image.decoded,true);assert.equal(p.layer.children.at(-1).src,'poster-4');p.dispose();
+});
 test('a static background advances immediately and one burst still moves only one scene',async()=>{
   const p=new T.Player(new Element(),stillProject(),id=>id);await p.start();await flush();
   assert.equal(p.diagnostics().kind,'image');assert.equal(p.images[0].decoded,true);

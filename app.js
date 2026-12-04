@@ -32,6 +32,7 @@
   const asset = id => state.project.assets.find(a => a.id === id);
   const resolve = id => state.urls.get(id) || null;
   const isStill = a => !!a?.type.startsWith('image/');
+  const isTransition = kind => ['transition', 'backwardTransition'].includes(kind);
   const libraryAssets = () => state.project.assets.filter(a=>a.type==='video/mp4'||isStill(a)&&!/-poster$|^poster-\d+$/.test(a.id));
   const time = n => `${String(Math.floor((Number(n)||0)/60)).padStart(2,'0')}:${String(Math.floor((Number(n)||0)%60)).padStart(2,'0')}`;
   const duration = n => `${(Number(n)||0).toFixed(1)}s`;
@@ -77,7 +78,7 @@
   }
   function posterFor(id) {
     if(isStill(asset(id)))return resolve(id);
-    const s=state.project.scenes.find(s=>s.loop===id||s.transition===id);
+    const s=state.project.scenes.find(s=>s.loop===id||s.transition===id||s.backwardTransition===id);
     return resolve(asset(`${id}-poster`)?.id || s?.poster) || '';
   }
   function render() { renderScenes(); renderInspector(); renderTop(); }
@@ -89,9 +90,18 @@
   }
   function renderScenes() {
     $('#scene-list').innerHTML=state.project.scenes.map((s,i)=>{
-      const text=s.overlays.filter(o=>o.type!=='image'),headline=text.find(o=>o.fontSize>=60)||text[0]; const loop=asset(s.loop); const poster=resolve(s.poster);
-      return `<div class="scene-card ${i===state.index?'selected':''}" data-scene="${i}" draggable="true" tabindex="0" role="button" aria-label="Scene ${i+1}: ${esc(s.name)}" aria-pressed="${i===state.index}"><div class="scene-thumbnail" ${poster?`style="background-image:url('${esc(poster)}')"`:''}><span class="scene-num">${String(i+1).padStart(2,'0')}</span><span class="thumb-text">${esc(headline?.text||'Your next scene')}</span><span class="scene-duration">${icon(isStill(loop)?'grid':'repeat')}${loop?(isStill(loop)?'Static':time(loop.duration)):'No background'}</span></div><div class="scene-card-bottom"><strong>${esc(s.name)}</strong><span class="scene-actions"><button class="icon-button" data-action="scene-menu" data-index="${i}" aria-label="Options for ${esc(s.name)}">${icon('more')}</button></span></div></div>`;
+      const loop=asset(s.loop),poster=resolve(isStill(loop)?s.loop:s.poster);
+      return `<div class="scene-card ${i===state.index?'selected':''}" data-scene="${i}" draggable="true" tabindex="0" role="button" aria-label="Scene ${i+1}: ${esc(s.name)}" aria-pressed="${i===state.index}"><div class="scene-thumbnail" ${poster?`style="background-image:url('${esc(poster)}')"`:''}><div class="thumbnail-preview" aria-hidden="true"><div class="cinema-shade"></div><div class="cinema-overlays" data-thumbnail="${i}"></div></div><span class="scene-num">${String(i+1).padStart(2,'0')}</span><span class="scene-duration">${icon(isStill(loop)?'grid':'repeat')}${loop?(isStill(loop)?'Static':time(loop.duration)):'No background'}</span></div><div class="scene-card-bottom"><strong>${esc(s.name)}</strong><span class="scene-actions"><button class="icon-button" data-action="scene-menu" data-index="${i}" aria-label="Options for ${esc(s.name)}">${icon('more')}</button></span></div></div>`;
     }).join('');
+    $('#scene-list').querySelectorAll('[data-thumbnail]').forEach(container=>{
+      state.project.scenes[Number(container.dataset.thumbnail)].overlays.forEach(o=>{
+        const image=o.type==='image',el=document.createElement(image?'img':'div');
+        el.className=`scene-overlay ${image?'image-overlay':'text-overlay'}`;
+        if(image){el.alt='';el.draggable=false;el.src=resolve(o.asset);}
+        // A thumbnail shows the final appearance after the entry fade.
+        T.styleOverlay(el,o);container.append(el);
+      });
+    });
   }
   function selectScene(index) {
     if(index<0||index>=state.project.scenes.length)return;
@@ -126,11 +136,18 @@
     if(still){$('#time-current').textContent='00:00';$('#time-total').textContent='Static';$('#scrubber').value=0;}
   }
   const mediaDetails = a => a ? `${a.width||'—'} × ${a.height||'—'} <span class="tiny-divider">·</span> ${isStill(a)?(a.type==='image/png'?'PNG':'JPG'):`MP4 <span class="tiny-divider">·</span> ${duration(a.duration)}`}` : '';
+  function transitionProperties(kind) {
+    const backward=kind==='backwardTransition',clip=asset(current()[kind]),still=isStill(asset(current().loop));
+    const direction=backward?'previous':'next',action=backward?'backward-transition':'transition';
+    const unavailable=backward?state.index===0:state.index===state.project.scenes.length-1;
+    if(unavailable)return `<section class="property-section"><h2>Transition to ${direction} scene</h2><p class="property-help">${backward?'This is your first scene. There is no previous scene.':'This is your final scene. It stays until you end the presentation.'}</p></section>`;
+    return `<section class="property-section"><h2>Transition to ${direction} scene</h2><div data-drop="${kind}">${clip?`<div class="transition-media"><span class="transition-thumb" style="background-image:url('${esc(posterFor(clip.id))}')">${icon('film')}</span><div class="media-file-meta"><strong>${esc(clip.name)}</strong><span>${duration(clip.duration)} <span class="tiny-divider">·</span> Plays once</span></div><button class="icon-button" data-action="choose-${action}" title="Choose transition" aria-label="Choose ${direction} transition from library">${icon('library')}</button><button class="icon-button" data-action="remove-${action}" title="Remove transition" aria-label="Remove ${direction} transition">${icon('close')}</button></div><button class="replace-media" data-action="import-${action}">${icon('upload')}Replace transition</button>`:`<div class="media-drop"><button class="media-empty button quiet wide" data-action="import-${action}">${icon('film')}<strong>Add ${backward?'a backward':'a camera'} movement</strong><span>Drop or choose a transition MP4</span></button><button class="replace-media" data-action="choose-${action}">${icon('library')}Choose from media library</button></div>`}</div><p class="property-help">${clip?(still?`Starts on ${backward?'Previous':'Next'} after any layer exit fades, then flows into the ${direction} scene.`:`Starts at the end of the current loop, then flows into the ${direction} scene.`):backward?'Optional. Without a transition, Previous switches directly to the previous scene.':still?'Next switches to the following background after any layer exit fades.':'Without a transition, the next background starts at the loop boundary.'}</p>${backward&&clip?'<button class="replace-media" data-action="preview-backward-transition">'+icon('play')+'Preview backward transition</button>':''}</section>`;
+  }
   function sceneProperties() {
-    const s=current(),loop=asset(s.loop),transition=asset(s.transition),poster=resolve(s.poster),still=isStill(loop),exitFades=s.overlays.some(o=>o.fadeOut>0);
+    const s=current(),loop=asset(s.loop),poster=resolve(s.poster),still=isStill(loop),exitFades=s.overlays.some(o=>o.fadeOut>0);
     return `<section class="property-section"><label class="property-label" for="scene-name">Scene name</label><input id="scene-name" data-field="scene-name" type="text" maxlength="160" value="${esc(s.name)}"></section>
       <section class="property-section"><h2>Background <span class="label-tag">${still?'IMAGE':'IDLE'}</span></h2><div class="media-drop" data-drop="loop">${loop?`<div class="media-preview" style="background-image:url('${esc(poster||'')}')"><span>${icon(still?'grid':'repeat')}${still?'Static image':'Seamless loop'}</span>${still?'':`<span class="media-play">${icon('play')}</span>`}</div><div class="media-file-row"><span class="media-file-icon">${icon(still?'grid':'film')}</span><div class="media-file-meta"><strong>${esc(loop.name)}</strong><span>${mediaDetails(loop)}</span></div><button class="icon-button" data-action="choose-loop" title="Choose from media library" aria-label="Choose background from library">${icon('library')}</button></div><button class="replace-media" data-action="import-loop">${icon('upload')}Replace background</button>`:`<button class="media-empty button quiet wide" data-action="import-loop">${icon('upload')}<strong>Drop a video or image</strong><span>MP4, JPG or PNG</span></button>`}</div><p class="property-help">${still?'Stays on screen until Next. No loop boundary to wait for.':'Video loops until you choose to move on. JPG and PNG images are also supported.'}</p></section>
-      <section class="property-section"><h2>Transition to next scene</h2>${state.index===state.project.scenes.length-1?'<p class="property-help">This is your final scene. It stays until you end the presentation.</p>':`<div data-drop="transition">${transition?`<div class="transition-media"><span class="transition-thumb" style="background-image:url('${esc(poster||'')}')">${icon('film')}</span><div class="media-file-meta"><strong>${esc(transition.name)}</strong><span>${duration(transition.duration)} <span class="tiny-divider">·</span> Plays once</span></div><button class="icon-button" data-action="choose-transition" title="Choose transition" aria-label="Choose transition from library">${icon('library')}</button><button class="icon-button" data-action="remove-transition" title="Remove transition" aria-label="Remove transition">${icon('close')}</button></div><button class="replace-media" data-action="import-transition">${icon('upload')}Replace transition</button>`:`<div class="media-drop"><button class="media-empty button quiet wide" data-action="import-transition">${icon('film')}<strong>Add a camera movement</strong><span>Drop or choose a transition MP4</span></button></div>`}</div><p class="property-help">${still?(transition?'Starts on Next after any layer exit fades, then flows into the next scene.':'Next switches to the following background after any layer exit fades.'):(transition?'Starts at the end of the current loop, then flows into the next scene.':'Without a transition, the next background starts at the loop boundary.')}</p>`}</section>
+      ${transitionProperties('transition')}${transitionProperties('backwardTransition')}
       <section class="property-section"><h2>Playback behavior</h2><div class="behavior-row"><span>Advance</span><strong>On presenter input</strong></div><div class="behavior-row"><span>Transition starts</span><strong>${still?(exitFades?'After layer fades':'Immediately'):'At loop boundary'}</strong></div><div class="behavior-row"><span>Preload next media</span><strong class="enabled">${icon('check')}Enabled</strong></div></section>`;
   }
   function layerProperties() {
@@ -202,7 +219,7 @@
       for(const file of files){
         const extension=file.name.split('.').pop().toLowerCase(),still=['jpg','jpeg','png'].includes(extension);
         if(!still&&extension!=='mp4'){toast('Choose an MP4 video, JPG or PNG image.');continue;}
-        if(kind==='transition'&&still){toast('Camera transitions use MP4 videos. Choose an image for a background instead.');continue;}
+        if(isTransition(kind)&&still){toast('Camera transitions use MP4 videos. Choose an image for a background instead.');continue;}
         if(kind==='image'&&!still){toast('Image layers use JPG or PNG files.');continue;}
         if(kind==='image'&&!layerId&&state.project.scenes.find(s=>s.id===sceneId)?.overlays.length>=50){toast('A scene can have up to 50 layers.');break;}
         const type=still?(extension==='png'?'image/png':'image/jpeg'):'video/mp4';
@@ -216,20 +233,20 @@
         if(info.poster){const posterId=`${id}-poster`;state.project.assets.push({id:posterId,name:`${file.name}.jpg`,path:`media/${posterId}.jpg`,type:'image/jpeg'});state.blobs.set(posterId,info.poster);state.urls.set(posterId,URL.createObjectURL(info.poster));await dbRequest('media','put',info.poster,posterId).catch(()=>{});}
         const s=state.project.scenes.find(s=>s.id===sceneId);
         if(s&&kind==='image')attached=attachImage(s,id,attached?null:layerId)||attached;
-        else if(!attached&&s&&kind!=='library'){s[kind==='loop'?'loop':'transition']=id;if(kind==='loop')s.poster=still?id:info.poster?`${id}-poster`:null;attached=true;}
+        else if(!attached&&s&&kind!=='library'){s[kind]=id;if(kind==='loop')s.poster=still?id:info.poster?`${id}-poster`:null;attached=true;}
         count++;
       }
-      if(count){state.project.sample=false;state.editor?.dispose();state.editor=null;mountEditor();render();changed();toast(`${count} media file${count>1?'s':''} imported${attached?' and added to this scene':''}.`);if($('#modal').open&&$('#modal-title').textContent==='Media library'){if(kind==='image')$('#modal').close();else showLibrary();}}
+      if(count){state.project.sample=false;state.editor?.dispose();state.editor=null;mountEditor();render();changed();toast(`${count} media file${count>1?'s':''} imported${attached?' and added to this scene':''}.`);if($('#modal').open&&$('#modal-title').textContent==='Media library'){if(kind==='image'||kind==='backwardTransition')$('#modal').close();else showLibrary();}}
     } finally {state.importing=false;state.importLayerId=null;$('#media-input').value='';}
   }
-  function requestMedia(kind,layerId=null){state.importKind=kind;state.importLayerId=layerId;$('#media-input').accept=kind==='image'?'image/jpeg,image/png,.jpg,.jpeg,.png':kind==='transition'?'video/mp4,.mp4':'video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png';$('#media-input').multiple=!layerId;$('#media-input').click();}
+  function requestMedia(kind,layerId=null){state.importKind=kind;state.importLayerId=layerId;$('#media-input').accept=kind==='image'?'image/jpeg,image/png,.jpg,.jpeg,.png':isTransition(kind)?'video/mp4,.mp4':'video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png';$('#media-input').multiple=!layerId;$('#media-input').click();}
   function showLibrary(kind='library') {
-    const media=libraryAssets().filter(a=>kind==='image'?isStill(a):kind!=='transition'||!isStill(a));
-    showModal('Media library',`<div class="library-toolbar"><span>${media.length} local media file${media.length!==1?'s':''}</span><button class="button primary small" data-action="${kind==='image'?'import-image':'import-library'}">${icon('upload')}Import ${kind==='image'?'image':'media'}</button></div>${kind!=='library'?`<p class="modal-copy">${kind==='image'?'Add an image layer to':`Choose the ${kind==='loop'?'background':'transition'} for`} “${esc(current().name)}”.</p>`:''}<div class="library-grid">${media.map(a=>`<article class="asset-card"><div class="asset-poster" style="background-image:url('${esc(posterFor(a.id))}')"></div><div class="asset-card-body"><strong title="${esc(a.name)}">${esc(a.name)}</strong><p>${mediaDetails(a)}</p><div class="asset-card-actions">${kind==='library'?`<button class="button" data-action="assign-asset" data-kind="loop" data-id="${esc(a.id)}">Set as background</button>${isStill(a)?`<button class="button" data-action="assign-asset" data-kind="image" data-id="${esc(a.id)}">Add image layer</button>`:`<button class="button" data-action="assign-asset" data-kind="transition" data-id="${esc(a.id)}" ${state.index===state.project.scenes.length-1?'disabled':''}>Set as transition</button>`}`:`<button class="button primary" data-action="assign-asset" data-kind="${kind}" data-id="${esc(a.id)}">${kind==='image'?'Add image layer':`Use ${kind==='loop'?'background':'transition'}`}</button>`}</div></div></article>`).join('')}</div>${!media.length?`<p class="asset-empty">${kind==='image'?'Import a JPG or PNG image to add a layer.':'Import an MP4, JPG or PNG to begin.'}</p>`:''}<p class="modal-notice">Your media stays on this device. Save a .traverse project to keep your scenes and media together.</p>`);
+    const media=libraryAssets().filter(a=>kind==='image'?isStill(a):!isTransition(kind)||!isStill(a));
+    showModal('Media library',`<div class="library-toolbar"><span>${media.length} local media file${media.length!==1?'s':''}</span><button class="button primary small" data-action="${kind==='image'?'import-image':kind==='backwardTransition'?'import-backward-transition':'import-library'}">${icon('upload')}Import ${kind==='image'?'image':'media'}</button></div>${kind!=='library'?`<p class="modal-copy">${kind==='image'?'Add an image layer to':`Choose the ${kind==='loop'?'background':kind==='backwardTransition'?'backward transition':'transition'} for`} “${esc(current().name)}”.</p>`:''}<div class="library-grid">${media.map(a=>`<article class="asset-card"><div class="asset-poster" style="background-image:url('${esc(posterFor(a.id))}')"></div><div class="asset-card-body"><strong title="${esc(a.name)}">${esc(a.name)}</strong><p>${mediaDetails(a)}</p><div class="asset-card-actions">${kind==='library'?`<button class="button" data-action="assign-asset" data-kind="loop" data-id="${esc(a.id)}">Set as background</button>${isStill(a)?`<button class="button" data-action="assign-asset" data-kind="image" data-id="${esc(a.id)}">Add image layer</button>`:`<button class="button" data-action="assign-asset" data-kind="transition" data-id="${esc(a.id)}" ${state.index===state.project.scenes.length-1?'disabled':''}>Set as transition</button>`}`:`<button class="button primary" data-action="assign-asset" data-kind="${kind}" data-id="${esc(a.id)}">${kind==='image'?'Add image layer':`Use ${kind==='loop'?'background':kind==='backwardTransition'?'backward transition':'transition'}`}</button>`}</div></div></article>`).join('')}</div>${!media.length?`<p class="asset-empty">${kind==='image'?'Import a JPG or PNG image to add a layer.':'Import an MP4, JPG or PNG to begin.'}</p>`:''}<p class="modal-notice">Your media stays on this device. Save a .traverse project to keep your scenes and media together.</p>`);
   }
   function assignAsset(id,kind){
-    if(!['loop','transition','image'].includes(kind)||!asset(id))return;
-    if(kind==='transition'&&isStill(asset(id)))return toast('Camera transitions must be MP4 videos.');
+    if(!['loop','transition','backwardTransition','image'].includes(kind)||!asset(id))return;
+    if(isTransition(kind)&&isStill(asset(id)))return toast('Camera transitions must be MP4 videos.');
     if(kind==='image'&&!isStill(asset(id)))return toast('Image layers use JPG or PNG files.');
     if(kind==='image'&&current().overlays.length>=50)return toast('A scene can have up to 50 layers.');
     checkpoint();const source=state.project.scenes.find(s=>s.loop===id&&s.poster);
@@ -274,7 +291,7 @@
     const snapshot=T.portableProject(state.project),revision=state.revision;
     try {
       const entries=[],missing=[],optionalPosters=new Set(snapshot.scenes.map(s=>s.poster).filter(Boolean));
-      for(const s of snapshot.scenes){optionalPosters.delete(s.loop);optionalPosters.delete(s.transition);for(const o of s.overlays)if(o.type==='image')optionalPosters.delete(o.asset);}
+      for(const s of snapshot.scenes){optionalPosters.delete(s.loop);optionalPosters.delete(s.transition);optionalPosters.delete(s.backwardTransition);for(const o of s.overlays)if(o.type==='image')optionalPosters.delete(o.asset);}
       for(const a of [...snapshot.assets]){
         try{entries.push({name:a.path,data:await mediaBlob(a)});}catch(error){
           if(optionalPosters.has(a.id)){snapshot.assets=snapshot.assets.filter(item=>item.id!==a.id);snapshot.scenes.forEach(s=>{if(s.poster===a.id)s.poster=null;});}
@@ -306,20 +323,23 @@
     }catch(e){$('#modal').close();toast(e.message);}finally{$('#project-input').value='';}
   }
   function exportDialog(){showModal('Take your story anywhere',`<p class="modal-copy">Everything you need. Nothing connected. Export your presentation with its videos, ready to play offline.</p><div class="export-options"><button class="export-option" data-action="export-playback">${icon('film')}<strong>Offline presentation</strong><span>Fullscreen player, local videos, and your project in one portable folder.</span><small>DOWNLOAD .ZIP</small></button><button class="export-option" data-action="export-json">${icon('sliders')}<strong>JSON configuration</strong><span>An editable scene manifest. Media files are referenced by their local paths.</span><small>DOWNLOAD .JSON</small></button></div><p class="modal-notice">To keep editing later, use Save project in the top bar. The .traverse file includes all your media.</p>`);}
-  function help(){showModal('A few keys. A whole new perspective.',`<p class="modal-copy">Standard presentation clickers work with Page Up and Page Down. During a presentation:</p>${[['Next scene (queued once)','Click','Space','Right','Page Down'],['Previous scene (immediate)','Left','Page Up'],['Jump directly to a scene','1–200','Enter'],['Fullscreen','F'],['Pause / resume','P'],['Cancel a queued transition','Backspace'],['Close preview / exit fullscreen','Esc'],['Save project in the editor','Ctrl / ⌘','S'],['Undo / redo in the editor','Ctrl / ⌘','Z / Shift Z']].map(([label,...keys])=>`<div class="shortcut-row"><span>${label}</span><span>${keys.map(k=>`<kbd>${k}</kbd>`).join('')}</span></div>`).join('')}<p class="modal-notice">Next waits for the current loop to finish. Extra Next presses while queued or moving are ignored. Previous and direct scene selection cut immediately after the destination is ready.</p>`);}
+  function help(){showModal('A few keys. A whole new perspective.',`<p class="modal-copy">Standard presentation clickers work with Page Up and Page Down. During a presentation:</p>${[['Next scene (queued once)','Click','Space','Right','Page Down'],['Previous scene','Left','Page Up'],['Jump directly to a scene','1–200','Enter'],['Fullscreen','F'],['Pause / resume','P'],['Cancel a queued transition','Backspace'],['Close preview / exit fullscreen','Esc'],['Save project in the editor','Ctrl / ⌘','S'],['Undo / redo in the editor','Ctrl / ⌘','Z / Shift Z']].map(([label,...keys])=>`<div class="shortcut-row"><span>${label}</span><span>${keys.map(k=>`<kbd>${k}</kbd>`).join('')}</span></div>`).join('')}<p class="modal-notice">Next waits for the current loop to finish. Extra Next presses while queued or moving are ignored. Previous uses its optional backward transition with the same timing; otherwise it switches directly. Direct scene selection switches after the destination is ready.</p>`);}
   let playbackControls=null,playbackError=null,closingPreview=false,transitionPreview=false;
   async function startPreview(fullscreen=false,transition=false) {
     if(!current().loop)return toast('Add a background before previewing.');
     if(fullscreen&&state.project.scenes.some(s=>!s.loop))return toast('Add a background to every scene before presenting. Individual scenes can still be previewed.');
-    if(transition&&state.index===state.project.scenes.length-1)return toast('This is the final scene. Add another scene to preview a transition.');
-    if(transition&&!state.project.scenes[state.index+1]?.loop)return toast('Add a background to the next scene before previewing its transition.');
+    if(transition){
+      const target=state.index+(transition<0?-1:1);
+      if(target<0||target>=state.project.scenes.length)return toast('There is no scene in that direction to preview.');
+      if(!state.project.scenes[target].loop)return toast('Add a background to the destination scene before previewing its transition.');
+    }
     state.editor?.dispose();state.editor=null;
     clearTimeout(toastTimer);$('#toast').classList.remove('show');closeMenu();
     $('#preview-dialog').showModal();
     transitionPreview=transition;playbackError=null;
     const player=new T.Player($('#presentation-stage'),state.project,resolve);state.player=player;
     player.addEventListener('error',e=>{playbackError=e.detail.message;console.error('Traverse playback:',playbackError);});
-    player.addEventListener('scene',()=>{if(transitionPreview){transitionPreview=false;player.next();}});
+    player.addEventListener('scene',()=>{if(transitionPreview){const backward=transitionPreview<0;transitionPreview=false;if(backward)player.previous();else player.next();}});
     playbackControls=T.bindPresentationControls({keyboardTarget:document,surface:$('#preview-dialog'),getPlayer:()=>state.player,toggleFullscreen:fullscreen});
     if(fullscreen)try{await $('#preview-dialog').requestFullscreen();}catch(error){console.warn('Traverse fullscreen is unavailable:',error);}
     if(state.player===player)player.start(state.index);
@@ -347,7 +367,8 @@
       case 'export-json':download(new Blob([JSON.stringify(state.project,null,2)],{type:'application/json'}),`${slug()}.json`);$('#modal').close();toast('JSON exported. Keep the referenced media paths alongside your player.');break;
       case 'present':await startPreview(true);break;
       case 'preview':case 'expand':await startPreview();break;
-      case 'preview-transition':await startPreview(false,true);break;
+      case 'preview-transition':await startPreview(false,1);break;
+      case 'preview-backward-transition':await startPreview(false,-1);break;
       case 'close-preview':await closePreview();break;
       case 'toggle-play':state.editor?.togglePause();break;
       case 'add-scene':addScene();break;
@@ -366,12 +387,14 @@
       case 'align-text':if(currentOverlay()&&currentOverlay().type!=='image'){checkpoint();currentOverlay().align=button.dataset.value;refreshOverlays();renderInspector();}break;
       case 'import-loop':requestMedia('loop');break;
       case 'import-transition':requestMedia('transition');break;
+      case 'import-backward-transition':requestMedia('backwardTransition');break;
       case 'import-library':requestMedia('library');break;
       case 'assets':showLibrary();break;
       case 'choose-loop':showLibrary('loop');break;
       case 'choose-transition':showLibrary('transition');break;
+      case 'choose-backward-transition':showLibrary('backwardTransition');break;
       case 'assign-asset':assignAsset(button.dataset.id,button.dataset.kind);break;
-      case 'remove-transition':checkpoint();current().transition=null;renderInspector();changed();state.editor?.warm();break;
+      case 'remove-transition':case 'remove-backward-transition':checkpoint();current()[name==='remove-transition'?'transition':'backwardTransition']=null;renderInspector();changed();state.editor?.warm();break;
       case 'help':help();break;
       case 'close-modal':$('#modal').close();break;
 

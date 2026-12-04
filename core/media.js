@@ -18,7 +18,7 @@
   function portableProject(project) {
     const snapshot = structuredClone(project), used = new Set();
     for (const scene of snapshot.scenes) {
-      for (const field of ['loop', 'transition', 'poster']) if (scene[field]) used.add(scene[field]);
+      for (const field of ['loop', 'transition', 'backwardTransition', 'poster']) if (scene[field]) used.add(scene[field]);
       for (const layer of scene.overlays || []) if (layer.type === 'image') used.add(layer.asset);
     }
     snapshot.assets = snapshot.assets.filter(asset => used.has(asset.id));

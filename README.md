@@ -17,10 +17,10 @@ Open `http://127.0.0.1:4173`. There is nothing to install. `player.html` opens t
 ## Make a presentation
 
 1. Use the sample project or choose **New presentation** in the top bar.
-2. Select a scene. Import an MP4, JPG or PNG into **Background**. A still image stays on screen indefinitely and advances on Next after any layer exit fades. Video backgrounds still wait for their current loop to finish. Import its outgoing camera movement into **Transition to next scene**. Drop files onto either field, or reuse imported clips from **Media library**.
-3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. An outgoing transition stays attached to its scene when reordered; check its visual match to the new destination.
-4. Open the **Layers** tab or use **Add text** / **Add image** below the canvas. Import JPG / PNG image layers or reuse an image from the media library. Select and drag any layer, or set its exact percentage position, width, opacity, and entry / exit fades. Image layers keep their original proportions and PNG transparency. Text layers also have font, color, alignment and spacing controls. Use Send backward / Bring forward to arrange overlapping layers; duplicate or delete either type in the inspector. Layers are independent of the background.
-5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. Playback shows only your background and layers: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
+2. Select a scene. Import an MP4, JPG or PNG into **Background**. A still image stays on screen indefinitely and advances on Next after any layer exit fades. Video backgrounds still wait for their current loop to finish. Import its outgoing camera movement into **Transition to next scene**. Optionally add a separate MP4 in **Transition to previous scene** for backward navigation; use **Preview backward transition** to rehearse it. Drop files onto either field, or reuse imported clips from **Media library**.
+3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. Forward and backward transitions stay attached to their scene when reordered; check its visual match to the new destination.
+4. Open the **Layers** tab or use **Add text** / **Add image** below the canvas. Import JPG / PNG image layers or reuse an image from the media library. Select and drag any layer, or set its exact percentage position, width, opacity, and entry / exit fades. Image layers keep their original proportions and PNG transparency. Text layers also have font, color, alignment and spacing controls. Use Send backward / Bring forward to arrange overlapping layers; duplicate or delete either type in the inspector. Layers are independent of the background. Sidebar thumbnails show every layer in its position, order and final opacity after fading in.
+5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. The player and its letterbox space use a pure black (`#000000`) background. Playback shows only your background and layers: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
 6. **Save project** downloads a `.traverse` archive with the editable JSON and media used by its scenes. Unused library imports stay in the local draft. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
 7. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
 
@@ -31,7 +31,7 @@ Edits autosave to this browser's IndexedDB when available, including owned copie
 | Key | Action |
 | --- | --- |
 | Click anywhere, Space, Right, Page Down, Enter | Queue one Next |
-| Left, Page Up | Previous scene, immediately when ready |
+| Left, Page Up | Previous scene using its optional backward transition; otherwise switch directly |
 | Scene number, Enter | Jump directly to a scene |
 | F | Toggle fullscreen |
 | P | Pause / resume |
@@ -59,7 +59,7 @@ The standby element preloads the outgoing transition during idle. When the trans
 
 If the next clip is not ready at the queued boundary, the current loop repeats and the queue is retained. If the destination idle is still loading at the end of the camera movement, its last frame stays visible. Media errors are shown with instructions to reselect or reimport a clip. No transition is played twice automatically. Missing optional transition clips cause a direct switch to the next idle at the boundary. The last scene loops indefinitely.
 
-Previous and direct navigation preload and then cut to the selected idle; reverse camera movements are not synthesized. Videos are muted by design. Idle audio would otherwise repeat and click at boundaries.
+Previous uses the current scene’s optional `backwardTransition` MP4: video backgrounds wait for the loop boundary and static backgrounds wait for layer exit fades, then the movement plays once into the previous scene. Repeated inputs are ignored during a backward advance. Backspace cancels a queued movement. Without a backward clip, Previous preloads and cuts directly to the previous idle. Direct scene selection always preloads and cuts. Supply footage traveling in the backward direction; the player does not reverse a forward video. Videos are muted by design. Idle audio would otherwise repeat and click at boundaries.
 
 ## Preparing footage
 
@@ -75,7 +75,7 @@ FFmpeg is only for preparing assets, never needed for playback. Other aspect rat
 
 ## Configuration and code
 
-`example-project.json` is a complete editable manifest. Scene `loop`, `transition` and `poster` values reference asset IDs. For compatibility, `loop` is the background asset field for both videos and static images; `image/jpeg` and `image/png` asset types select static playback. Transitions must be `video/mp4`. Asset paths are local and relative. Scenes store both text and image layers in `overlays`. Existing text layers remain compatible. Image layers use `type: "image"` and an `asset` ID referencing a JPG or PNG, with `x`, `y`, `width`, `opacity`, `fadeIn` and `fadeOut` settings shared with text. Saves and offline exports include images referenced only by layers. Layer coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
+`example-project.json` is a complete editable manifest. Scene `loop`, `transition`, optional `backwardTransition` and `poster` values reference asset IDs. A backward transition belongs to the scene being left and leads to its previous scene. Older manifests without this field keep direct Previous navigation. For compatibility, `loop` is the background asset field for both videos and static images; `image/jpeg` and `image/png` asset types select static playback. Transitions must be `video/mp4`. Asset paths are local and relative. Scenes store both text and image layers in `overlays`. Existing text layers remain compatible. Image layers use `type: "image"` and an `asset` ID referencing a JPG or PNG, with `x`, `y`, `width`, `opacity`, `fadeIn` and `fadeOut` settings shared with text. Saves and offline exports include images referenced only by layers. Layer coordinates and widths are percentages of a 16:9 stage; font sizes and letter spacing are pixels at a 1920-pixel stage width and scale with the canvas. Built-in fonts require no webfont downloads.
 
 | File | Purpose |
 | --- | --- |

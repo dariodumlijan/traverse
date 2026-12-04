@@ -25,6 +25,19 @@ test('missing transition cuts to the next idle only at a loop boundary',()=>{
   const scenes=T.demo().scenes;scenes[0].transition=null;const m=new T.SceneMachine(scenes);
   m.next();assert.equal(m.index,0);assert.deepEqual(m.boundary(),{type:'idle',index:1});
 });
+test('backward navigation selects its own movement and rejects repeated or out-of-range inputs',()=>{
+  const scenes=T.demo().scenes;scenes[1].backwardTransition='transition-3';const m=new T.SceneMachine(scenes);
+  assert.equal(m.previous(),false);m.jump(1);assert.equal(m.previous(),true);
+  assert.equal(m.transition,'transition-3');assert.equal(m.next(),false);assert.equal(m.previous(),false);
+  assert.deepEqual(m.boundary(),{type:'transition',index:1,target:0});assert.equal(m.previous(),false);
+  assert.deepEqual(m.finish(),{type:'idle',index:0});assert.equal(m.previous(),false);
+});
+test('legacy projects default to no backward movement and backward clips must reference an MP4',()=>{
+  const p=T.demo();assert.equal(T.validate(p).scenes[1].backwardTransition,null);
+  p.scenes[1].backwardTransition='transition-1';assert.equal(T.validate(p).scenes[1].backwardTransition,'transition-1');
+  p.scenes[1].backwardTransition='poster-1';assert.throws(()=>T.validate(p),/transitions must be MP4/);
+  p.scenes[1].backwardTransition='missing';assert.throws(()=>T.validate(p),/Missing asset.*backwardTransition/);
+});
 test('direct navigation cancels both queued and running transitions',()=>{
   const m=new T.SceneMachine(T.demo().scenes);m.next();m.jump(2);assert.equal(m.target,null);assert.equal(m.state,'idle');
   m.next();m.boundary();assert.equal(m.state,'transition');m.jump(0);assert.deepEqual(m.finish(),{type:'loop',index:0});

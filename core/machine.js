@@ -3,13 +3,17 @@
   // Media-independent state machine. Repeated clicker events never accumulate.
   class SceneMachine {
     constructor(scenes) { this.scenes = scenes; this.index = 0; this.state = 'idle'; this.target = null; }
-    next() {
-      if (this.state !== 'idle' || this.index >= this.scenes.length - 1) return false;
-      this.target = this.index + 1; this.state = 'queued'; return true;
+    next() { return this.queue(1); }
+    previous() { return this.queue(-1); }
+    queue(direction) {
+      const target = this.index + direction;
+      if (this.state !== 'idle' || ![-1, 1].includes(direction) || target < 0 || target >= this.scenes.length) return false;
+      this.target = target; this.state = 'queued'; return true;
     }
+    get transition() { return this.scenes[this.index][this.target !== null && this.target < this.index ? 'backwardTransition' : 'transition']; }
     boundary() {
       if (this.state !== 'queued') return { type: 'loop', index: this.index };
-      if (this.scenes[this.index].transition) { this.state = 'transition'; return { type: 'transition', index: this.index, target: this.target }; }
+      if (this.transition) { this.state = 'transition'; return { type: 'transition', index: this.index, target: this.target }; }
       return this.finish();
     }
     finish() {
