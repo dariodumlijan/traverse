@@ -242,7 +242,30 @@
   function requestMedia(kind,layerId=null){state.importKind=kind;state.importLayerId=layerId;$('#media-input').accept=kind==='image'?'image/jpeg,image/png,.jpg,.jpeg,.png':isTransition(kind)?'video/mp4,.mp4':'video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png';$('#media-input').multiple=!layerId;$('#media-input').click();}
   function showLibrary(kind='library') {
     const media=libraryAssets().filter(a=>kind==='image'?isStill(a):!isTransition(kind)||!isStill(a));
-    showModal('Media library',`<div class="library-toolbar"><span>${media.length} local media file${media.length!==1?'s':''}</span><button class="button primary small" data-action="${kind==='image'?'import-image':kind==='backwardTransition'?'import-backward-transition':'import-library'}">${icon('upload')}Import ${kind==='image'?'image':'media'}</button></div>${kind!=='library'?`<p class="modal-copy">${kind==='image'?'Add an image layer to':`Choose the ${kind==='loop'?'background':kind==='backwardTransition'?'backward transition':'transition'} for`} “${esc(current().name)}”.</p>`:''}<div class="library-grid">${media.map(a=>`<article class="asset-card"><div class="asset-poster" style="background-image:url('${esc(posterFor(a.id))}')"></div><div class="asset-card-body"><strong title="${esc(a.name)}">${esc(a.name)}</strong><p>${mediaDetails(a)}</p><div class="asset-card-actions">${kind==='library'?`<button class="button" data-action="assign-asset" data-kind="loop" data-id="${esc(a.id)}">Set as background</button>${isStill(a)?`<button class="button" data-action="assign-asset" data-kind="image" data-id="${esc(a.id)}">Add image layer</button>`:`<button class="button" data-action="assign-asset" data-kind="transition" data-id="${esc(a.id)}" ${state.index===state.project.scenes.length-1?'disabled':''}>Set as transition</button>`}`:`<button class="button primary" data-action="assign-asset" data-kind="${kind}" data-id="${esc(a.id)}">${kind==='image'?'Add image layer':`Use ${kind==='loop'?'background':kind==='backwardTransition'?'backward transition':'transition'}`}</button>`}</div></div></article>`).join('')}</div>${!media.length?`<p class="asset-empty">${kind==='image'?'Import a JPG or PNG image to add a layer.':'Import an MP4, JPG or PNG to begin.'}</p>`:''}<p class="modal-notice">Your media stays on this device. Save a .traverse project to keep your scenes and media together.</p>`);
+    showModal('Media library',`<div class="library-toolbar"><span>${media.length} local media file${media.length!==1?'s':''}</span><button class="button primary small" data-action="${kind==='image'?'import-image':kind==='backwardTransition'?'import-backward-transition':'import-library'}">${icon('upload')}Import ${kind==='image'?'image':'media'}</button></div>${kind!=='library'?`<p class="modal-copy">${kind==='image'?'Add an image layer to':`Choose the ${kind==='loop'?'background':kind==='backwardTransition'?'backward transition':'transition'} for`} “${esc(current().name)}”.</p>`:''}<div class="library-grid">${media.map(a=>`<article class="asset-card"><div class="asset-poster" style="background-image:url('${esc(posterFor(a.id))}')"></div><div class="asset-card-body"><strong title="${esc(a.name)}">${esc(a.name)}</strong><p>${mediaDetails(a)}</p><div class="asset-card-actions">${kind==='library'?`<button class="button" data-action="assign-asset" data-kind="loop" data-id="${esc(a.id)}">Set as background</button>${isStill(a)?`<button class="button" data-action="assign-asset" data-kind="image" data-id="${esc(a.id)}">Add image layer</button>`:`<button class="button" data-action="assign-asset" data-kind="transition" data-id="${esc(a.id)}" ${state.index===state.project.scenes.length-1?'disabled':''}>Set as transition</button>`}`:`<button class="button primary" data-action="assign-asset" data-kind="${kind}" data-id="${esc(a.id)}">${kind==='image'?'Add image layer':`Use ${kind==='loop'?'background':kind==='backwardTransition'?'backward transition':'transition'}`}</button>`}<button class="button quiet danger asset-remove" data-action="remove-asset" data-kind="${kind}" data-id="${esc(a.id)}" aria-label="Remove ${esc(a.name)} from media library">${icon('trash')}Remove from library</button></div></div></article>`).join('')}</div>${!media.length?`<p class="asset-empty">${kind==='image'?'Import a JPG or PNG image to add a layer.':'Import an MP4, JPG or PNG to begin.'}</p>`:''}<p class="modal-notice">Your media stays on this device. Save a .traverse project to keep your scenes and media together.</p>`);
+  }
+  function scenesUsingAsset(id) {
+    return state.project.scenes.filter(s=>['loop','transition','backwardTransition','poster'].some(field=>s[field]===id)||s.overlays.some(o=>o.type==='image'&&o.asset===id));
+  }
+  function requestRemoveAsset(id,kind='library') {
+    const a=asset(id);if(!a)return;
+    const scenes=scenesUsingAsset(id);
+    if(!scenes.length)return removeAsset(id,kind);
+    showModal('Remove media?',`<p class="modal-copy">“${esc(a.name)}” is used in ${scenes.length} scene${scenes.length!==1?'s':''}. Removing it from the library also clears its backgrounds, transitions, posters and image layers from these scenes:</p><ul>${scenes.map(s=>`<li>${esc(s.name)}</li>`).join('')}</ul><p class="modal-copy">You can undo this change after closing the library.</p><div class="modal-actions"><button class="button" data-action="cancel-remove-asset" data-kind="${kind}">Cancel</button><button class="button danger" data-action="confirm-remove-asset" data-kind="${kind}" data-id="${esc(id)}">${icon('trash')}Remove from library</button></div>`);
+  }
+  function removeAsset(id,kind='library') {
+    const a=asset(id);if(!a)return;
+    checkpoint();
+    for(const s of state.project.scenes){
+      if(s.loop===id){s.loop=null;s.poster=null;}
+      for(const field of ['transition','backwardTransition','poster'])if(s[field]===id)s[field]=null;
+      s.overlays=s.overlays.filter(o=>o.type!=='image'||o.asset!==id);
+    }
+    const posters=new Set(a.type==='video/mp4'?[`${id}-poster`,id.replace(/^idle-(\d+)$/,'poster-$1')]:[]);
+    state.project.assets=state.project.assets.filter(a=>a.id!==id&&(!posters.has(a.id)||scenesUsingAsset(a.id).length));
+    // Keep owned bytes and URLs available for Undo / Redo, like other history edits.
+    state.editor?.dispose();state.editor=null;selectScene(state.index);changed();
+    showLibrary(kind);toast(`“${a.name}” removed from the library. You can undo this change.`);
   }
   function assignAsset(id,kind){
     if(!['loop','transition','backwardTransition','image'].includes(kind)||!asset(id))return;
@@ -394,6 +417,9 @@
       case 'choose-transition':showLibrary('transition');break;
       case 'choose-backward-transition':showLibrary('backwardTransition');break;
       case 'assign-asset':assignAsset(button.dataset.id,button.dataset.kind);break;
+      case 'remove-asset':requestRemoveAsset(button.dataset.id,button.dataset.kind);break;
+      case 'confirm-remove-asset':removeAsset(button.dataset.id,button.dataset.kind);break;
+      case 'cancel-remove-asset':showLibrary(button.dataset.kind);break;
       case 'remove-transition':case 'remove-backward-transition':checkpoint();current()[name==='remove-transition'?'transition':'backwardTransition']=null;renderInspector();changed();state.editor?.warm();break;
       case 'help':help();break;
       case 'close-modal':$('#modal').close();break;

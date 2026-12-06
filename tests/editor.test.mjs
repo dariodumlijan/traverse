@@ -149,3 +149,75 @@ test('backward MP4s import, can be replaced from the video library, and survive 
   const exported=await T.unzip(h.downloads[1].blob);assert.equal(await exported.get(clip.path).text(),'backward footage');
   assert.match(await exported.get('core/machine.js').text(),/backwardTransition/);
 });
+test('unused media can be removed from the library and Undo / Redo retains the imported bytes',async()=>{
+  for(const [extension,type] of [['png','image/png'],['jpg','image/jpeg'],['mp4','video/mp4']]){
+    const h=await editor();h.action('new');h.action('create-project');await h.settle();
+    const file=new DiskFile(['owned media'],`unused.${extension}`,type);
+    h.action('import-library');h.input('media-input',[file]);await h.settle();file.missing=true;
+    const id=h.context.TraverseStudio.project.assets[0].id;
+    h.action('assets');assert.match(h.nodes.get('modal-content').innerHTML,new RegExp(`aria-label="Remove unused\\.${extension} from media library"`));
+    h.action('remove-asset',{id,kind:'library'});
+    assert.equal(h.nodes.get('modal-title').textContent,'Media library');assert.equal(h.context.TraverseStudio.project.assets.length,0);
+    assert.match(h.nodes.get('modal-content').innerHTML,/0 local media files/);assert.match(h.nodes.get('modal-content').innerHTML,/Import an MP4, JPG or PNG to begin/);assert.equal(h.nodes.get('asset-count').textContent,0);
+    h.action('close-modal');h.action('undo');await h.settle();assert.equal(h.context.TraverseStudio.project.assets[0].id,id);
+    h.action('remove-asset',{id:'already-missing'});h.action('redo');await h.settle();assert.equal(h.context.TraverseStudio.project.assets.length,0);
+    h.action('undo');await h.settle();h.action('assign-asset',{id,kind:'loop'});
+    h.action('save');await h.settle();assert.equal(h.downloads.length,1);
+    const files=await T.unzip(h.downloads[0].blob),config=T.validate(JSON.parse(await files.get('project.json').text()));
+    assert.equal(config.scenes[0].loop,id);assert.equal(await files.get(config.assets[0].path).text(),'owned media');
+  }
+});
+test('removing a shared image confirms affected scenes, supports cancellation, and saves without dangling references',async()=>{
+  const h=await editor(),first=T.scene('First <scene>'),second=T.scene('Second scene'),third=T.scene('Untouched');
+  first.loop=first.poster='shared';first.overlays.push(T.imageOverlay('shared'),T.imageOverlay('keep'));
+  second.loop='keep';second.poster='shared';second.overlays.push(T.imageOverlay('shared'),T.imageOverlay('shared'));
+  third.loop=third.poster='keep';
+  const project={version:1,id:'shared',name:'Shared image',scenes:[first,second,third],assets:[
+    {id:'shared',name:'<logo & "title">.png',path:'media/shared.png',type:'image/png'},
+    {id:'keep',name:'keep.jpg',path:'media/keep.jpg',type:'image/jpeg'}
+  ]};
+  const archive=await T.zip([{name:'project.json',data:JSON.stringify(project)},...project.assets.map(a=>({name:a.path,data:a.id}))]);
+  h.input('project-input',[new DiskFile([archive],'shared.traverse','application/zip')]);await h.settle();
+  const before=JSON.stringify(h.context.TraverseStudio.project);
+  h.action('add-image');h.action('remove-asset',{id:'shared',kind:'image'});
+  assert.equal(h.nodes.get('modal-title').textContent,'Remove media?');assert.equal(JSON.stringify(h.context.TraverseStudio.project),before);
+  assert.match(h.nodes.get('modal-content').innerHTML,/used in 2 scenes/);assert.match(h.nodes.get('modal-content').innerHTML,/First &lt;scene&gt;/);
+  assert.match(h.nodes.get('modal-content').innerHTML,/&lt;logo &amp; &quot;title&quot;&gt;.png/);assert.doesNotMatch(h.nodes.get('modal-content').innerHTML,/Untouched/);
+  h.action('cancel-remove-asset',{kind:'image'});assert.equal(JSON.stringify(h.context.TraverseStudio.project),before);assert.equal(h.nodes.get('undo-button').disabled,true);
+  assert.match(h.nodes.get('modal-content').innerHTML,/Add an image layer to/);
+  h.action('remove-asset',{id:'shared',kind:'image'});h.action('confirm-remove-asset',{id:'shared',kind:'image'});
+  const removed=T.validate(JSON.parse(JSON.stringify(h.context.TraverseStudio.project)));
+  assert.deepEqual(removed.assets.map(a=>a.id),['keep']);assert.equal(removed.scenes[0].loop,null);assert.equal(removed.scenes[0].poster,null);
+  assert.deepEqual(removed.scenes[0].overlays.map(o=>o.type==='image'?o.asset:o.text),[first.overlays[0].text,'keep']);
+  assert.equal(removed.scenes[1].loop,'keep');assert.equal(removed.scenes[1].poster,null);assert.equal(removed.scenes[1].overlays.length,1);
+  assert.deepEqual(removed.scenes[2],T.validate(project).scenes[2]);assert.equal(h.nodes.get('canvas-empty').hidden,false);assert.equal(h.nodes.get('play-button').disabled,true);
+  assert.match(h.nodes.get('modal-content').innerHTML,/Add an image layer to/);assert.doesNotMatch(h.nodes.get('modal-content').innerHTML,/&lt;logo/);
+  h.action('save');await h.settle();assert.equal(h.downloads.length,1);
+  const saved=await T.unzip(h.downloads[0].blob);assert.ok(!saved.has('media/shared.png'));
+  const reopened=await editor();reopened.input('project-input',[new DiskFile([h.downloads[0].blob],'removed.traverse','application/zip')]);await reopened.settle();
+  assert.deepEqual(T.validate(JSON.parse(JSON.stringify(reopened.context.TraverseStudio.project))),removed);
+  h.action('undo');await h.settle();assert.equal(JSON.stringify(h.context.TraverseStudio.project),before);
+  h.action('save');await h.settle();const restored=await T.unzip(h.downloads[1].blob);assert.equal(await restored.get('media/shared.png').text(),'shared');
+});
+test('video removal clears both transition directions and removes only unshared generated posters',async()=>{
+  for(const [id,poster] of [['clip','clip-poster'],['idle-1','poster-1']])for(const sharedPoster of [false,true]){
+    const h=await editor(),first=T.scene('Video background'),second=T.scene('Still background');
+    first.loop=first.transition=id;first.poster=poster;second.loop=second.poster='bg';second.backwardTransition=id;
+    if(sharedPoster)second.overlays.push(T.imageOverlay(poster));
+    const project={version:1,id:'video-removal',name:'Remove video',scenes:[first,second],assets:[
+      {id,name:'clip.mp4',path:'media/clip.mp4',type:'video/mp4'},
+      {id:poster,name:'poster.jpg',path:'media/poster.jpg',type:'image/jpeg'},
+      {id:'bg',name:'bg.jpg',path:'media/bg.jpg',type:'image/jpeg'}
+    ]};
+    h.input('project-input',[new DiskFile([JSON.stringify(project)],'project.json','application/json')]);await h.settle();
+    const before=JSON.stringify(h.context.TraverseStudio.project);
+    h.action('choose-transition');h.action('remove-asset',{id,kind:'transition'});h.action('confirm-remove-asset',{id,kind:'transition'});
+    const removed=T.validate(JSON.parse(JSON.stringify(h.context.TraverseStudio.project)));
+    assert.equal(removed.scenes[0].loop,null);assert.equal(removed.scenes[0].poster,null);assert.equal(removed.scenes[0].transition,null);assert.equal(removed.scenes[1].backwardTransition,null);
+    assert.equal(removed.assets.some(a=>a.id===id),false);assert.equal(removed.assets.some(a=>a.id===poster),sharedPoster);
+    assert.match(h.nodes.get('modal-content').innerHTML,/0 local media files/);assert.doesNotMatch(h.nodes.get('modal-content').innerHTML,/<strong title="bg.jpg"/);
+    if(sharedPoster)assert.equal(removed.scenes[1].overlays[1].asset,poster);
+    h.action('close-modal');h.action('undo');await h.settle();assert.equal(JSON.stringify(h.context.TraverseStudio.project),before);
+    h.action('redo');await h.settle();assert.deepEqual(T.validate(JSON.parse(JSON.stringify(h.context.TraverseStudio.project))),removed);
+  }
+});

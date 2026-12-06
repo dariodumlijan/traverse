@@ -1750,6 +1750,7 @@ dialog::backdrop {
 
 .asset-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px
 }
 
@@ -1758,6 +1759,10 @@ dialog::backdrop {
   padding: 6px;
   font-size: 9px;
   min-height: 26px
+}
+
+.asset-card-actions .asset-remove {
+  flex-basis: 100%
 }
 
 .asset-empty {
