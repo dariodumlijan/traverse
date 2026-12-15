@@ -5,7 +5,7 @@
   <meta name="theme-color" content="#171a1c"><meta name="description" content="A local-first studio for cinematic presentations. Build a continuous story, one scene at a time.">
   <title>Traverse — Cinematic presentation studio</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="presenter.css">
 </head>
 <body>
   <header class="topbar">
@@ -17,7 +17,8 @@
       <button class="icon-button" data-action="save" aria-label="Save project" title="Save project (Ctrl/⌘ S)"><i data-icon="save"></i></button>
       <span class="toolbar-divider"></span>
       <button class="button quiet" data-action="export"><i data-icon="export"></i>Export</button>
-      <button class="button primary" data-action="present"><i data-icon="play"></i>Present</button>
+      <button class="button quiet" data-action="present-console" title="Audience screen in a new tab; presenter view with next / previous scenes and timing here"><i data-icon="monitor"></i>Presenter view</button>
+      <button class="button primary" data-action="present" title="Present fullscreen in this tab"><i data-icon="play"></i>Present</button>
     </nav>
   </header>
   <div class="app-layout">
@@ -43,7 +44,8 @@
   <input id="project-input" type="file" accept=".traverse,.zip,.json" hidden><input id="relink-input" type="file" accept="video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png" multiple hidden><input id="media-input" type="file" accept="video/mp4,image/jpeg,image/png,.mp4,.jpg,.jpeg,.png" multiple hidden>
   <dialog id="modal"><div class="modal-header"><h2 id="modal-title"></h2><button class="icon-button" data-action="close-modal" aria-label="Close dialog"><i data-icon="close"></i></button></div><div id="modal-content"></div></dialog>
   <dialog id="preview-dialog" class="preview-dialog" aria-label="Presentation. Click or press Space to advance; Escape returns to the editor."><div class="presentation-shell is-presenting"><div id="presentation-stage"></div></div></dialog>
+  <div id="console-view" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/controls.js"></script><script src="core/zip.js"></script><script src="core/media.js"></script><script src="runtime-source.js"></script><script src="app.js"></script>
+  <script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/controls.js"></script><script src="core/link.js"></script><script src="presenter.js"></script><script src="core/zip.js"></script><script src="core/media.js"></script><script src="runtime-source.js"></script><script src="app.js"></script>
 </body>
 </html>

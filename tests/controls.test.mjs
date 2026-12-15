@@ -53,14 +53,14 @@ test('standalone playback starts without HUD DOM, keeps navigation silent, and r
   class Element extends EventTarget {
     constructor(id){super();this.id=id;this.hidden=false;this.disabled=false;this.classes=new Set();this.classList={add:name=>this.classes.add(name)};}
   }
-  const document=new EventTarget(),ids=new Map(['shell','presentation-stage','start-screen','start-name','start-copy','start'].map(id=>[id,new Element(id)]));
+  const document=new EventTarget(),ids=new Map(['shell','presentation-stage','start-screen','start-name','start-copy','start','start-presenter'].map(id=>[id,new Element(id)]));
   document.querySelector=selector=>{const el=ids.get(selector.slice(1));assert.ok(el,`Playback requested unexpected UI: ${selector}`);return el;};
   const calls=[],errors=[];
   class Player extends EventTarget {
     constructor(stage,project){super();assert.equal(stage.id,'presentation-stage');this.project=project;}
     async start(){calls.push('start');}next(){calls.push('next');}togglePause(){calls.push('pause');}
   }
-  const context=vm.createContext({document,console:{error:(...args)=>errors.push(args)},Traverse:{...T,Player,validate:p=>p},TRAVERSE_PROJECT:{name:'Sample',assets:[],scenes:[{}]}});
+  const context=vm.createContext({document,location:{hash:'',href:'file:///show/index.html'},console:{error:(...args)=>errors.push(args)},Traverse:{...T,Player,validate:p=>p},TRAVERSE_PROJECT:{name:'Sample',assets:[],scenes:[{}]}});
   vm.runInContext(await readFile(new URL('../player-ui.js',import.meta.url),'utf8'),context);
   let stopped=false;await ids.get('start').onclick({stopPropagation(){stopped=true;}});
   assert.equal(stopped,true);assert.equal(ids.get('start-screen').hidden,true);assert.equal(ids.get('shell').classes.has('is-presenting'),true);

@@ -1,9 +1,10 @@
 (function (T) {
   'use strict';
   // Presentation input has no rendering side effects: no HUD, notices or cursor changes.
-  function bindPresentationControls({ keyboardTarget, surface, getPlayer, toggleFullscreen, onError = console.error }) {
+  // The presenter view passes no surface (its clicks operate buttons) and shows typed scene numbers via onNumber.
+  function bindPresentationControls({ keyboardTarget, surface = null, getPlayer, toggleFullscreen, onError = console.error, onNumber = () => {} }) {
     let number = '', numberTimer;
-    function clearNumber() { clearTimeout(numberTimer); number = ''; }
+    function clearNumber() { clearTimeout(numberTimer); if (number) { number = ''; onNumber(''); } }
     function keydown(e) {
       const player = getPlayer(); if (!player) return;
       const key = e.key.toLowerCase();
@@ -29,7 +30,7 @@
       } else if (key === 'backspace') {
         e.preventDefault(); clearNumber(); player.cancelQueue();
       } else if (/^\d$/.test(key)) {
-        e.preventDefault(); number = (number + key).slice(-3);
+        e.preventDefault(); number = (number + key).slice(-3); onNumber(number);
         clearTimeout(numberTimer); numberTimer = setTimeout(clearNumber, 3000);
       } else if (['g', 'd', '?'].includes(key)) {
         // Former HUD shortcuts intentionally remain silent during presentation playback.
@@ -42,11 +43,11 @@
     }
     function contextmenu(e) { if (getPlayer()) e.preventDefault(); }
     keyboardTarget.addEventListener('keydown', keydown);
-    surface.addEventListener('click', click);
-    surface.addEventListener('contextmenu', contextmenu);
+    surface?.addEventListener('click', click);
+    surface?.addEventListener('contextmenu', contextmenu);
     return { dispose() {
       clearNumber(); keyboardTarget.removeEventListener('keydown', keydown);
-      surface.removeEventListener('click', click); surface.removeEventListener('contextmenu', contextmenu);
+      surface?.removeEventListener('click', click); surface?.removeEventListener('contextmenu', contextmenu);
     } };
   }
   T.bindPresentationControls = bindPresentationControls;

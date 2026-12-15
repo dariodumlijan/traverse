@@ -6,7 +6,7 @@
       super(); this.stage = stage; this.project = project; this.resolve = resolve;
       this.machine = new T.SceneMachine(project.scenes); this.active = -1; this.epoch = 0; this.disposed = false;
       this.assets = new Map(project.assets.map(a => [a.id, a])); this.records = [null, null]; this.paused = false; this.switching = false;
-      this.overlayMedia = new Map(); this.exitTimer = null;
+      this.overlayMedia = new Map(); this.exitTimer = null; this.exitDeadline = 0; this.exitDuration = 0; this.pending = null;
       stage.classList.add('cinema-stage');
       this.videos = [0, 1].map(i => {
         const v = document.createElement('video'); v.className = 'cinema-video';
@@ -126,16 +126,16 @@
     async start(index = 0) { return this.jump(index); }
     async jump(index) {
       if (!Number.isInteger(index) || index < 0 || index >= this.project.scenes.length || this.disposed) return;
-      clearTimeout(this.exitTimer); this.exitTimer = null;
-      const epoch = ++this.epoch; this.switching = true; this.emit('loading');
+      clearTimeout(this.exitTimer); this.exitTimer = null; this.exitDeadline = 0;
+      const epoch = ++this.epoch; this.switching = true; this.pending = index; this.emit('loading');
       const slot = this.active === 0 ? 1 : 0;
       try {
         const scene = this.project.scenes[index];
         await Promise.all([this.prepare(slot, scene.loop), this.prepareOverlays(index)]);
         if (!(await this.activate(slot, true, epoch))) return;
-        this.machine.jump(index); this.switching = false; this.layer.classList.remove('depart');
+        this.machine.jump(index); this.switching = false; this.pending = null; this.layer.classList.remove('depart');
         this.renderOverlays(); this.warm(); this.emit('scene'); this.tick();
-      } catch (e) { if (epoch === this.epoch && !this.disposed) { this.switching = false; this.fail(e); } }
+      } catch (e) { if (epoch === this.epoch && !this.disposed) { this.switching = false; this.pending = null; this.fail(e); } }
     }
     warm() {
       const index = this.machine.index, target = this.machine.target ?? index+1;
@@ -162,6 +162,7 @@
           this.layer.querySelector(`[data-id="${CSS.escape(o.id)}"]`)?.classList.add('leave');
           duration = Math.max(duration, o.fadeOut);
         });
+        this.exitDuration = duration; this.exitDeadline = Date.now() + duration;
         if (duration) this.exitTimer = setTimeout(() => { this.exitTimer = null; this.boundary(); }, duration);
         else this.boundary();
       }
@@ -175,7 +176,7 @@
     }
     cancelQueue() {
       if (this.machine.state !== 'queued') return;
-      clearTimeout(this.exitTimer); this.exitTimer = null;
+      clearTimeout(this.exitTimer); this.exitTimer = null; this.exitDeadline = 0;
       this.machine.jump(this.machine.index); ++this.epoch; this.switching = false;
       if (this.records[this.active]?.kind !== 'image') this.videos[this.active].loop = true;
       this.layer.classList.remove('depart'); this.layer.querySelectorAll('.scene-overlay').forEach(el => el.classList.remove('leave'));
@@ -238,6 +239,17 @@
     seek(fraction) {
       if (this.active < 0 || this.machine.state !== 'idle' || this.records[this.active]?.kind === 'image') return;
       const v = this.videos[this.active]; if (Number.isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(.999, fraction)) * v.duration;
+    }
+    // A serialisable snapshot for the presenter view. `remaining` is milliseconds until the next boundary at `at`.
+    status() {
+      const m = this.machine, image = this.records[this.active]?.kind === 'image', v = image || this.active < 0 ? null : this.videos[this.active];
+      const duration = v && Number.isFinite(v.duration) ? v.duration * 1000 : 0, time = v ? v.currentTime * 1000 : 0;
+      let remaining = null, total = null;
+      if (m.state === 'queued' && image) { total = this.exitDuration; remaining = this.exitDeadline ? Math.max(0, this.exitDeadline - Date.now()) : 0; }
+      else if (duration) { total = duration; remaining = Math.max(0, duration - time); }
+      return { state: m.state, index: m.index, target: m.target, direction: m.target === null ? 0 : Math.sign(m.target - m.index),
+        movement: m.target !== null && !!m.transition, kind: this.active < 0 ? null : image ? 'image' : 'video', pending: this.pending,
+        paused: this.paused, standbyReady: this.active >= 0 && !!this.records[1 - this.active]?.ready, time, duration, remaining, total, at: Date.now() };
     }
     diagnostics() {
       const image = this.records[this.active]?.kind === 'image', v = image ? this.images[this.active] : this.videos[this.active], q = image ? null : v?.getVideoPlaybackQuality?.();

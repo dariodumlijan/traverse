@@ -21,10 +21,22 @@ Open `http://127.0.0.1:4173`. There is nothing to install. `player.html` opens t
 3. Add, remove, duplicate or drag scenes to reorder them. The scene options menu also has Move up / Move down for keyboard access. Forward and backward transitions stay attached to their scene when reordered; check its visual match to the new destination. Use **Remove from library** on a media card to remove a file; if scenes use it, confirm to clear its backgrounds, transitions and image layers. Close the library and use **Undo** to restore it.
 4. Open the **Layers** tab or use **Add text** / **Add image** below the canvas. Import JPG / PNG image layers or reuse an image from the media library. Select and drag any layer, or set its exact percentage position, width, opacity, and entry / exit fades. Image layers keep their original proportions and PNG transparency. Text layers also have font, color, alignment and spacing controls. Use Send backward / Bring forward to arrange overlapping layers; duplicate or delete either type in the inspector. Layers are independent of the background. Sidebar thumbnails show every layer in its position, order and final opacity after fading in.
 5. **Preview** plays from the selected scene. **Preview transition** queues its next movement immediately; the movement still waits for the current loop boundary. **Present** also requests fullscreen. The player and its letterbox space use a pure black (`#000000`) background. Playback shows only your background and layers: no HUD, progress bar, cursor, or input notifications. Mouse movement and navigation never reveal controls. The exported player has a start screen before playback to satisfy browser autoplay requirements.
-6. **Save project** downloads a `.traverse` archive with the editable JSON and media used by its scenes. Unused library imports stay in the local draft. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
-7. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
+6. **Presenter view** presents across two tabs. It opens a second tab, the *audience screen*: drag it to the projector or the screen you share, then click it to go fullscreen. It shows exactly what **Present** shows, with no HUD. The editor tab becomes your private presenter view, described below. **End presentation** closes the audience screen and returns to the editor.
+7. **Save project** downloads a `.traverse` archive with the editable JSON and media used by its scenes. Unused library imports stay in the local draft. **Open project** restores it, including on another computer. The editor also accepts its exported playback ZIP or a version 1 JSON manifest.
+8. **Export → Offline presentation** downloads a ZIP. Extract the entire ZIP into one folder, then open its `index.html`. Keep its `assets/` or `media/` folders beside it. Nothing is fetched from the internet.
 
 Edits autosave to this browser's IndexedDB when available, including owned copies of imported media. Moving or deleting an original file after a successful import does not affect that copy. If media in an older draft is unavailable, Save / Export names the missing files and offers **Locate files**; reselect the originals to repair their references without changing scenes or layers. Missing optional thumbnails are omitted. This is a working draft, not a backup. Save a `.traverse` copy before changing browsers or computers. JSON imports resolve media paths relative to the editor; use the portable archive for presentations containing files elsewhere on disk. Save and export use an uncompressed ZIP because MP4s are already compressed. Archives are limited to 4 GB and use memory during packaging; for older laptops, keep projects substantially smaller. Individual video imports are limited to 1 GB and images to 50 MB.
+
+## Presenter view (two tabs)
+
+The exported player's start screen offers **Start presentation** (one tab, unchanged) and **Presenter view · two tabs**. In the editor, use **Presenter view** next to **Present**.
+
+- **Audience screen** — the new tab. Before it starts, it asks you to move it and click to go fullscreen; the presenter view can also start it in a window. After that it shows only the background and layers, exactly like single-tab playback. It owns the two video elements, so playback timing does not depend on the presenter tab.
+- **Presenter view** — your tab. It shows the current scene, the next and previous scenes, and how each would be reached: camera movement and its length, backward movement, or a direct cut, and whether it waits for the loop or for layer fades. A status panel shows the loop position, and after Next or Previous it shows **queued**, the destination and a live countdown until the movement starts, then a countdown until arrival. It also warns when the destination is still loading. Buttons mirror what the player will accept: Next is disabled while a movement is queued or playing. A scene strip jumps directly to any scene. It also shows elapsed time, the clock, and whether the audience screen is live, fullscreen, or closed.
+
+The presentation keys below work in either tab. A clicker sends keys to the focused window, normally the presenter view. Clicking in the presenter view operates its buttons and does not advance. Escape does not end a presentation from the presenter view; use **End presentation**.
+
+The tabs talk through `window.postMessage`, which works from `file://` and from a local server; nothing goes over the network. Imported media is handed to the audience tab as in-memory file references, not copied. If the browser blocks the new tab, allow pop-ups for the page and choose **Reopen audience screen**. If the audience tab is closed, the presenter view says so and can reopen it. If the presenter tab is closed or reloaded, the audience screen keeps playing and still accepts its own keys and clicks. Opening the presenter view again from the exported player reconnects to the running audience tab without interrupting it.
 
 ## Presentation keys
 
@@ -81,6 +93,8 @@ FFmpeg is only for preparing assets, never needed for playback. Other aspect rat
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | Local visual editor, IndexedDB drafts, scene management, import / export |
 | `core/controls.js` | Shared keyboard and click input without presentation UI |
+| `core/link.js` | Two-tab link: the audience tab's player, remote-controlled from the presenter tab |
+| `presenter.js`, `presenter.css` | Presenter view: current / next / previous scenes, queue countdown and controls |
 | `core/machine.js` | Media-independent idle / queued / transition state machine |
 | `core/player.js`, `playback.css` | Two-video playback and independently rendered text / image layers |
 | `core/model.js` | Project validation and layer settings |
@@ -94,7 +108,7 @@ After changing player sources, run `npm run prepare:runtime`. `npm run build` up
 
 ## Verification
 
-Run `npm test` for state-machine behavior, two-buffer orchestration, delayed preparation, decode failure handling, direct navigation, pause, project validation and binary archive round trips. These automated media tests use simulated video elements; they verify orchestration, not a real browser compositor or hardware decoding. `python3 scripts/check-media.py` checks the bundled clips using FFprobe / FFmpeg, including loop closure and transition endpoint similarity.
+Run `npm test` for state-machine behavior, two-buffer orchestration, presenter link messages and status countdowns, delayed preparation, decode failure handling, direct navigation, pause, project validation and binary archive round trips. These automated media tests use simulated video elements; they verify orchestration, not a real browser compositor or hardware decoding. `python3 scripts/check-media.py` checks the bundled clips using FFprobe / FFmpeg, including loop closure and transition endpoint similarity.
 
 Before a live presentation, test the actual exported folder on the actual laptop:
 
@@ -102,6 +116,7 @@ Before a live presentation, test the actual exported folder on the actual laptop
 - Remain on each idle for at least 10 minutes. Watch for drift or a visible loop seam.
 - Queue Next near the start, middle and end of an idle. Rapidly press Next 20 times: only one scene must advance. Check transitions are played once and the destination keeps looping.
 - Test Previous, direct selection, queue cancellation, pause and fullscreen with the physical clicker.
+- For two-tab presenting, connect the projector as an extended display. Open the presenter view, move the audience tab to the projector, and click it for fullscreen. Click back into the presenter view so the clicker drives it, then check the countdown against the projector.
 - Inspect `TraversePlayback.player.diagnostics()` in browser developer tools for active buffer, standby readiness, resolution, total and dropped video frames. The editor preview exposes the same data at `TraverseStudio.player.diagnostics()`; no diagnostics overlay is drawn on the presentation. If frames drop consistently, reduce the bitrate or resolution and retest. Check memory use during a full-length rehearsal.
 - Save a `.traverse`, reopen it, and compare text / image layers, scene order and imported media. Export it again and play it from another local folder.
 

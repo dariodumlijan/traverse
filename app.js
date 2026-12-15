@@ -21,7 +21,7 @@
     image:'M3 3h18v18H3Zm0 13 5-5 4 4 3-3 6 6M16 7h.01',
     'align-left':'M3 4h18M3 9h12M3 14h18M3 19h12', 'align-center':'M3 4h18M6 9h12M3 14h18M6 19h12', 'align-right':'M3 4h18M9 9h12M3 14h18M9 19h12',
     link:'m10 13 4-4M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
-    download:'M12 3v13m-5-5 5 5 5-5M3 16v5h18v-5', info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', spark:'m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z'
+    download:'M12 3v13m-5-5 5 5 5-5M3 16v5h18v-5', monitor:'M3 4h18v12H3ZM8 20h8M12 16v4', info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', spark:'m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z'
   };
   const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name] || paths.film}"></path></svg>`;
   function icons(root = document) { root.querySelectorAll('i[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); }); }
@@ -36,8 +36,8 @@
   const libraryAssets = () => state.project.assets.filter(a=>a.type==='video/mp4'||isStill(a)&&!/-poster$|^poster-\d+$/.test(a.id));
   const time = n => `${String(Math.floor((Number(n)||0)/60)).padStart(2,'0')}:${String(Math.floor((Number(n)||0)%60)).padStart(2,'0')}`;
   const duration = n => `${(Number(n)||0).toFixed(1)}s`;
-  let toastTimer, menu;
-  function toast(message) { if(state.player)return; const el=$('#toast'); el.textContent=message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),4500); }
+  let toastTimer, menu, presenter=null;
+  function toast(message) { if(state.player||presenter)return; const el=$('#toast'); el.textContent=message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),4500); }
   function checkpoint() { state.history.push(JSON.stringify(state.project)); if(state.history.length>40)state.history.shift(); state.future=[]; updateHistory(); }
   function updateHistory() { $('#undo-button').disabled=!state.history.length; $('#redo-button').disabled=!state.future.length; }
   async function history(direction) {
@@ -327,7 +327,7 @@
         if(!globalThis.TraverseRuntime)throw new Error('Playback source is missing. Run npm run build to restore runtime-source.js.');
         for(const [name,data] of Object.entries(globalThis.TraverseRuntime))entries.push({name,data});
         entries.push({name:'project.js',data:`window.TRAVERSE_PROJECT=${JSON.stringify(snapshot).replace(/</g,'\\u003c')};\n`});
-        entries.push({name:'READ ME.txt',data:'TRAVERSE — OFFLINE PRESENTATION\n\nExtract this entire ZIP into one folder, then open index.html in Chrome, Edge, Firefox or Safari. No internet or server is required. Keep the media folders beside index.html.\n\nClick Start, then use Right / Space / Page Down for Next. Next is queued once, until the current loop ends. Left / Page Up returns to the previous scene immediately. Click anywhere also advances. F toggles fullscreen. Number + Enter jumps directly. Escape exits fullscreen. Playback has no HUD; mouse movement and navigation never reveal controls.\n\nYou can reopen this ZIP in the Traverse editor to edit it. Videos are muted by design. Matching clip endpoints are required for an invisible cut.\n'});
+        entries.push({name:'READ ME.txt',data:'TRAVERSE — OFFLINE PRESENTATION\n\nExtract this entire ZIP into one folder, then open index.html in Chrome, Edge, Firefox or Safari. No internet or server is required. Keep the media folders beside index.html.\n\nClick Start, then use Right / Space / Page Down for Next. Next is queued once, until the current loop ends. Left / Page Up returns to the previous scene immediately. Click anywhere also advances. F toggles fullscreen. Number + Enter jumps directly. Escape exits fullscreen. Playback has no HUD; mouse movement and navigation never reveal controls.\n\nPRESENTER VIEW (TWO TABS): Click Presenter view instead of Start. The audience screen opens in a new tab: drag it to the projector or the screen you share, then click it to go fullscreen. It shows only the presentation. Your original tab becomes the presenter view, with the current, next and previous scenes, a countdown until a queued transition starts, and the navigation controls. Keyboard and clicker keys work in either tab. If your browser blocks the new tab, allow pop-ups for this file and choose Reopen audience screen.\n\nYou can reopen this ZIP in the Traverse editor to edit it. Videos are muted by design. Matching clip endpoints are required for an invisible cut.\n'});
       }
       const archive=await T.zip(entries);download(archive,`${slug()}${playback?'-offline.zip':'.traverse'}`);$('#modal').close();
       toast(playback?'Offline export ready. Extract the ZIP, then open index.html.':'Project saved with all local media included.');
@@ -377,6 +377,33 @@
   async function fullscreen(){
     if(document.fullscreenElement)await document.exitFullscreen();else await $('#preview-dialog').requestFullscreen();
   }
+  // Presenter view: the audience tab (player.html#audience) plays the presentation without any UI;
+  // this tab becomes its remote control. Must stay synchronous until window.open so pop-ups are allowed.
+  function startConsole(){
+    if(presenter)return;
+    if(state.project.scenes.some(s=>!s.loop))return toast('Add a background to every scene before presenting. Individual scenes can still be previewed.');
+    const project=JSON.parse(JSON.stringify(state.project));
+    const media=Object.fromEntries(project.assets.map(a=>[a.id,state.blobs.get(a.id)||state.urls.get(a.id)]).filter(([,value])=>value));
+    const remote=T.connectAudience({url:'player.html#audience',project,media});
+    remote.open();
+    state.editor?.dispose();state.editor=null;
+    clearTimeout(toastTimer);$('#toast').classList.remove('show');closeMenu();if($('#modal').open)$('#modal').close();
+    document.querySelectorAll('body > header, body > .app-layout').forEach(el=>{el.inert=true;});
+    const view=$('#console-view');view.hidden=false;
+    const ui=new T.PresenterConsole(view,{project,resolve,remote,onEnd:endConsole,onReopen:()=>remote.open()});
+    const controls=T.bindPresentationControls({keyboardTarget:document,getPlayer:()=>remote,onNumber:n=>ui.setNumber(n),
+      toggleFullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await view.requestFullscreen();}});
+    presenter={remote,ui,controls};
+  }
+  async function endConsole(){
+    if(!presenter)return;
+    const {remote,ui,controls}=presenter;presenter=null;
+    controls.dispose();ui.dispose();remote.dispose({close:true});
+    if(document.fullscreenElement)try{await document.exitFullscreen();}catch{}
+    $('#console-view').hidden=true;
+    document.querySelectorAll('body > header, body > .app-layout').forEach(el=>{el.inert=false;});
+    mountEditor();
+  }
   async function action(name,button){
     if(['duplicate-scene','delete-scene','move-up','move-down'].includes(name))return mutateScenes(name,Number(button.dataset.index));
     switch(name){
@@ -389,6 +416,7 @@
       case 'export-playback':await packageProject(true);break;
       case 'export-json':download(new Blob([JSON.stringify(state.project,null,2)],{type:'application/json'}),`${slug()}.json`);$('#modal').close();toast('JSON exported. Keep the referenced media paths alongside your player.');break;
       case 'present':await startPreview(true);break;
+      case 'present-console':startConsole();break;
       case 'preview':case 'expand':await startPreview();break;
       case 'preview-transition':await startPreview(false,1);break;
       case 'preview-backward-transition':await startPreview(false,-1);break;
@@ -458,11 +486,11 @@
   $('#scene-list').addEventListener('dragend',()=>{draggedScene=null;$('#scene-list').querySelectorAll('.dragging,.drag-over').forEach(c=>c.classList.remove('dragging','drag-over'));});
   document.addEventListener('dragover',e=>{if(!e.dataTransfer.types.includes('Files'))return;e.preventDefault();e.target.closest('[data-drop]')?.classList.add('drag-over');});
   document.addEventListener('dragleave',e=>e.target.closest('[data-drop]')?.classList.remove('drag-over'));
-  document.addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));const files=[...e.dataTransfer.files];if(/\.(traverse|zip|json)$/i.test(files[0].name))openProject(files[0]);else importMedia(files,e.target.closest('[data-drop]')?.dataset.drop||'library');});
+  document.addEventListener('drop',e=>{if(presenter){e.preventDefault();return;}if(!e.dataTransfer.files.length)return;e.preventDefault();document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));const files=[...e.dataTransfer.files];if(/\.(traverse|zip|json)$/i.test(files[0].name))openProject(files[0]);else importMedia(files,e.target.closest('[data-drop]')?.dataset.drop||'library');});
   $('#preview-dialog').addEventListener('cancel',e=>{e.preventDefault();closePreview();});
   $('#modal').addEventListener('click',e=>{if(e.target===$('#modal')){const r=$('#modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('#modal').close();}});
   document.addEventListener('keydown',e=>{
-    if(state.player)return; // The shared presentation input handler runs without drawing UI.
+    if(state.player||presenter)return; // The shared presentation input handler runs without drawing UI.
     const typing=e.target.matches('input,textarea,select,[contenteditable=true]');
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();packageProject();return;}
     if(typing)return;
@@ -481,5 +509,5 @@
   catch {toast('The last draft could not be restored. Your saved .traverse projects can still be opened.');}
   if(!restored)await installProject(T.demo());
   // Expose an intentionally small inspection surface for diagnostics and offline QA.
-  globalThis.TraverseStudio={get project(){return state.project;},get editor(){return state.editor;},get player(){return state.player;},get playbackError(){return playbackError;}};
+  globalThis.TraverseStudio={get project(){return state.project;},get editor(){return state.editor;},get player(){return state.player;},get presenter(){return presenter?.remote||null;},get playbackError(){return playbackError;}};
 })();

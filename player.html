@@ -1,18 +1,19 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>Traverse — Offline presentation</title><link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="player-style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>Traverse — Offline presentation</title><link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="player-style.css"><link rel="stylesheet" href="presenter.css"></head>
 <body>
   <div class="presentation-shell" id="shell">
     <div id="presentation-stage"></div>
     <div class="start-screen" id="start-screen">
       <div class="start-mark">///</div>
-      <p class="start-label">AN OFFLINE CINEMATIC PRESENTATION</p>
+      <p class="start-label" id="start-label">AN OFFLINE CINEMATIC PRESENTATION</p>
       <h1 id="start-name">Your story awaits.</h1>
       <p class="start-copy" id="start-copy">Take a moment. Then take them somewhere.</p>
-      <button class="button primary" id="start">Start presentation</button>
-      <span class="start-hint">CLICK / SPACE / RIGHT to advance · F for fullscreen · Number + Enter to jump</span>
+      <div class="start-actions"><button class="button primary" id="start">Start presentation</button><button class="button" id="start-presenter" title="Opens the audience screen in a new tab. This tab shows the current, next and previous scenes with timing.">Presenter view · two tabs</button></div>
+      <span class="start-hint" id="start-hint">CLICK / SPACE / RIGHT to advance · F for fullscreen · Number + Enter to jump</span>
     </div>
   </div>
-  <script src="project.js"></script><script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/controls.js"></script><script src="player-ui.js"></script>
+  <div id="presenter-console" hidden></div>
+  <script src="project.js"></script><script src="core/model.js"></script><script src="core/machine.js"></script><script src="core/player.js"></script><script src="core/controls.js"></script><script src="core/link.js"></script><script src="presenter.js"></script><script src="player-ui.js"></script>
 </body>
 </html>

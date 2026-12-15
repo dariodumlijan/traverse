@@ -92,3 +92,19 @@ button:disabled {
   font-size: 10px;
   letter-spacing: 1px
 }
+
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px
+}
+
+.start-screen.is-audience {
+  cursor: pointer
+}
+
+.start-screen.is-audience .start-mark {
+  font-size: 48px;
+  margin-bottom: 18px
+}
