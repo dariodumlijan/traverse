@@ -38,6 +38,7 @@
     if(!player&&!presenter&&!$('#start').disabled&&(e.key===' '||e.key==='Enter')){e.preventDefault();$('#start').click();}
   });
   if(audienceMode){
+    const output=T.bindOutput($('#shell'),$('#presentation-stage'),{host:globalThis,onResize:()=>link?.send()});
     $('#start-screen').classList.add('is-audience');$('#start-label').textContent='AUDIENCE SCREEN';
     $('#start-copy').textContent='Move this tab to the projector or the screen you share. Then click anywhere here to go fullscreen. The presenter view controls everything else.';
     $('#start').textContent='Go fullscreen';$('#start').disabled=true;$('#start-presenter').hidden=true;
@@ -45,7 +46,8 @@
     $('#start-screen').addEventListener('click',e=>{if(!player&&!$('#start').disabled){e.stopPropagation();$('#start').onclick(e);}});
     link=T.serveAudience({
       host:globalThis,opener:globalThis.opener,getPlayer:()=>player,
-      extra:()=>({fullscreen:!!document.fullscreenElement}),
+      extra:()=>({fullscreen:!!document.fullscreenElement,viewport:output.viewport(),output:output.output}),
+      onOutput:value=>output.set(value),
       onInit(raw,media){
         const key=JSON.stringify(raw);
         if(key===lastInit)return; // A repeated offer, or the presenter view reconnected: keep playing undisturbed.

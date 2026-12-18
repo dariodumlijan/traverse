@@ -13,7 +13,7 @@
   inset: 0;
   z-index: 50;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   gap: 14px;
   padding: 16px 20px 14px;
   background: var(--pc-bg);
@@ -206,6 +206,125 @@
   grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
   gap: 18px;
   min-height: 0
+}
+
+.pc-output {
+  border: 1px solid var(--pc-line);
+  border-radius: 6px;
+  background: var(--pc-panel);
+  max-height: 40vh;
+  overflow: auto
+}
+
+.pc-output summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  color: var(--pc-mint);
+  font-weight: 700
+}
+
+.pc-output summary span {
+  margin-left: 14px;
+  color: var(--pc-muted);
+  font-size: 12px;
+  font-weight: 400
+}
+
+.pc-output-body {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 12px
+}
+
+.pc-output-help {
+  margin: 0;
+  color: var(--pc-muted);
+  font-size: 12px;
+  line-height: 1.5
+}
+
+.pc-output-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr)) minmax(160px, 1fr);
+  gap: 18px
+}
+
+.pc-output-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0
+}
+
+.pc-output-field > div {
+  display: flex;
+  align-items: center;
+  gap: 8px
+}
+
+.pc-output input {
+  font: inherit;
+  accent-color: var(--pc-mint)
+}
+
+.pc-output input[type=number],
+.pc-output input[type=text] {
+  width: 70px;
+  flex: none;
+  min-width: 0;
+  padding: 7px 6px;
+  color: var(--pc-text);
+  background: var(--pc-bg);
+  border: 1px solid #ffffff30;
+  border-radius: 4px
+}
+
+.pc-output input[type=range] {
+  width: 100%;
+  flex: 1;
+  min-width: 35px;
+  margin: 0;
+  padding: 0
+}
+
+.pc-output input[type=color] {
+  width: 36px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid #ffffff30;
+  border-radius: 4px;
+  background: var(--pc-bg);
+  cursor: pointer
+}
+
+.pc-output-color input[type=text] {
+  width: 90px;
+  font-family: monospace
+}
+
+.pc-output-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  font-size: 12px;
+  color: var(--pc-muted)
+}
+
+.pc-output-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pc-text)
+}
+
+.pc-output-footer .pc-button {
+  margin-left: auto
+}
+
+.presenter-console :is(button, input, summary):focus-visible {
+  outline: 2px solid var(--pc-mint);
+  outline-offset: 3px
 }
 
 .pc-now,
@@ -524,6 +643,9 @@
 }
 
 @media (max-width: 900px) {
+  .pc-output-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
   .pc-main {
     grid-template-columns: 1fr
   }

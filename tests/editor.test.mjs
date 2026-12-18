@@ -61,7 +61,7 @@ test('editor imports JPG/PNG, saves owned image bytes, and exports the standalon
     const saved=await T.unzip(h.downloads[0].blob),config=JSON.parse(await saved.get('project.json').text());
     assert.deepEqual(new Uint8Array(await saved.get(config.assets[0].path).arrayBuffer()),bytes);
     h.action('export-playback');await h.settle();assert.equal(h.downloads.length,2);
-    const exported=await T.unzip(h.downloads[1].blob);assert.ok(exported.has('core/controls.js'));assert.ok(exported.has(config.assets[0].path));
+    const exported=await T.unzip(h.downloads[1].blob);assert.ok(exported.has('core/controls.js'));assert.ok(exported.has('core/output.js'));assert.ok(exported.has(config.assets[0].path));
     assert.doesNotMatch(await exported.get('index.html').text(),/presentation-progress|presentation-top/);
   }
 });

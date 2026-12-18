@@ -7,13 +7,16 @@
     function clearNumber() { clearTimeout(numberTimer); if (number) { number = ''; onNumber(''); } }
     function keydown(e) {
       const player = getPlayer(); if (!player) return;
+      // Presenter settings and native keyboard focus must remain editable during playback.
+      if (e.target?.closest?.('input, textarea, select, button, summary, [contenteditable]:not([contenteditable="false"])')) { clearNumber(); return; }
       const key = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey || e.altKey) {
         // Saving belongs to the editor; it must not open a dialog over a presentation.
         if ((e.ctrlKey || e.metaKey) && key === 's') e.preventDefault();
         return;
       }
-      if (e.repeat || key === 'tab') { e.preventDefault(); return; }
+      if (key === 'tab') { clearNumber(); return; }
+      if (e.repeat) { e.preventDefault(); return; }
       if (['arrowright', 'pagedown', ' ', 'enter'].includes(key)) {
         e.preventDefault();
         if (key === 'enter' && number) {

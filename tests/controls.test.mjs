@@ -35,12 +35,21 @@ test('numeric scene selection is silent, validates its destination, and clears p
 });
 test('former HUD shortcuts, repeated key events and save shortcuts cannot open presentation UI',t=>{
   const h=setup(t);
-  for(const key of ['g','d','?','Tab'])assert.equal(h.key(key).defaultPrevented,true);
+  for(const key of ['g','d','?'])assert.equal(h.key(key).defaultPrevented,true);
+  assert.equal(h.key('Tab').defaultPrevented,false,'Tab keeps native keyboard focus navigation');
   assert.equal(h.key('s',{ctrlKey:true}).defaultPrevented,true);
   assert.equal(h.key('s',{metaKey:true}).defaultPrevented,true);
   h.key('PageDown',{repeat:true});h.key('ArrowRight',{altKey:true});
   send(h.surface,'click',{button:1});assert.deepEqual(h.calls,[]);
   h.binding.dispose();h.key('PageDown');send(h.surface,'click',{button:0});assert.deepEqual(h.calls,[]);
+});
+test('presenter fields and buttons keep native keys without navigating scenes',t=>{
+  const h=setup(t),field={closest:()=>true};
+  for(const key of ['1','ArrowRight','ArrowLeft','Backspace',' ','Enter','p','f','Tab']) {
+    assert.equal(h.key(key,{target:field}).defaultPrevented,false);
+  }
+  assert.deepEqual(h.calls,[]);
+  h.key('PageDown');assert.deepEqual(h.calls,['next'],'clicker navigation resumes outside controls');
 });
 test('editor presentation markup contains only the stage and loads shared silent controls',async()=>{
   const html=await readFile(new URL('../index.html',import.meta.url),'utf8');

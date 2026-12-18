@@ -16,9 +16,9 @@
   function connectAudience({ url, name = 'traverse-audience', project, media = {}, host = globalThis, retry = 400 }) {
     const remote = new EventTarget();
     let win = null, timer = null, disposed = false;
-    remote.project = project; remote.status = null; remote.link = 'idle';
+    remote.project = project; remote.status = null; remote.link = 'idle'; remote.output = T.loadOutput(host);
     const set = link => { if (remote.link === link) return; remote.link = link; remote.dispatchEvent(new CustomEvent('link', { detail: { link } })); };
-    const init = () => post(win, 'init', { project, media });
+    const init = () => post(win, 'init', { project, media, output: remote.output });
     function receive(e) {
       if (disposed || !win || e.source !== win || !isOurs(e)) return;
       if (e.data.type === 'hello') init();
@@ -49,6 +49,10 @@
     remote.togglePause = () => command('togglePause');
     remote.cancelQueue = () => command('cancelQueue');
     remote.start = () => command('start');
+    remote.setOutput = value => {
+      remote.output = T.normalizeOutput(value); T.saveOutput(remote.output, host);
+      post(win, 'output', { output: remote.output });
+    };
     remote.focus = () => { try { win?.focus(); } catch {} };
     remote.dispose = ({ close = false } = {}) => {
       if (disposed) return; disposed = true;
@@ -59,7 +63,7 @@
   }
 
   // Audience side. Commands are accepted only from the tab that opened this one.
-  function serveAudience({ opener = globalThis.opener, host = globalThis, onInit, onStart, onEnd = () => {}, getPlayer, extra = () => ({}) }) {
+  function serveAudience({ opener = globalThis.opener, host = globalThis, onInit, onStart, onEnd = () => {}, onOutput = () => {}, getPlayer, extra = () => ({}) }) {
     let player = null, error = null;
     const listeners = PLAYER_EVENTS.map(type => [type, e => {
       if (type === 'error') error = e.detail.message;
@@ -73,7 +77,8 @@
     function receive(e) {
       if (!opener || e.source !== opener || !isOurs(e)) return;
       const { type } = e.data;
-      if (type === 'init') { onInit(e.data.project, e.data.media || {}); send(); }
+      if (type === 'init') { onOutput(T.normalizeOutput(e.data.output)); onInit(e.data.project, e.data.media || {}); send(); }
+      else if (type === 'output') { onOutput(T.normalizeOutput(e.data.output)); send(); }
       else if (type === 'end') onEnd();
       else if (type === 'command' && COMMANDS.includes(e.data.name)) {
         if (e.data.name === 'start') { onStart(); return; }

@@ -11,6 +11,7 @@
       this.root = root; this.project = project; this.resolve = resolve; this.remote = remote; this.onEnd = onEnd; this.onReopen = onReopen;
       this.assets = new Map(project.assets.map(a => [a.id, a]));
       this.status = null; this.startedAt = 0; this.shown = { index: -1, target: undefined }; this.number = ''; this.frame = 0;
+      this.output = T.normalizeOutput(remote.output);
       root.classList.add('presenter-console');
       root.innerHTML = `
         <header class="pc-top">
@@ -24,6 +25,29 @@
           <div class="pc-clocks"><span><small>ELAPSED</small><strong data-ref="elapsed">00:00</strong></span><span><small>TIME</small><strong data-ref="clock">--:--</strong></span></div>
           <button class="pc-button danger" data-pc="end">${esc(endLabel)}</button>
         </header>
+        <details class="pc-output">
+          <summary>Screen fit <span data-ref="outputSummary"></span></summary>
+          <div class="pc-output-body">
+            <p class="pc-output-help">Shrink the picture to fit your canvas, then move it into place. Changes apply live to the audience screen.</p>
+            <div class="pc-output-fields">
+              ${[['width', 'Width', 1, 100], ['height', 'Height', 1, 100], ['x', 'X offset', -100, 100], ['y', 'Y offset', -100, 100]].map(([key, label, min, max]) => `
+                <div class="pc-output-field">
+                  <label for="pc-output-${key}">${label} (%)</label>
+                  <div><input id="pc-output-${key}" data-output="${key}" type="number" min="${min}" max="${max}" step="0.1"><input data-output="${key}" type="range" min="${min}" max="${max}" step="0.1" aria-label="${label} (%) slider"></div>
+                </div>`).join('')}
+              <div class="pc-output-field pc-output-color">
+                <label for="pc-output-background">Background</label>
+                <div><input id="pc-output-background" data-output="background" type="color" aria-label="Background color"><input data-output="background" type="text" maxlength="7" pattern="#[0-9a-fA-F]{6}" aria-label="Background hex color" spellcheck="false"></div>
+              </div>
+            </div>
+            <div class="pc-output-footer">
+              <label class="pc-output-link"><input data-output="linked" type="checkbox"> Keep 16:9 proportions</label>
+              <span data-ref="outputSize"></span>
+              <button class="pc-button small" data-pc="reset-output">Reset screen fit</button>
+            </div>
+            <p class="pc-output-help">0% offsets center the picture. Positive X moves right; positive Y moves down. Settings are remembered in this browser.</p>
+          </div>
+        </details>
         <main class="pc-main">
           <section class="pc-now" aria-label="Current scene">
             <div class="pc-label"><span class="pc-tag now">NOW</span><span data-ref="nowTitle"></span></div>
@@ -71,9 +95,24 @@
         else if (name === 'start') this.remote.start();
         else if (name === 'focus') this.remote.focus();
         else if (name === 'reopen') this.onReopen?.();
+        else if (name === 'reset-output') this.setOutput(T.defaultOutput());
         else if (name === 'end') this.onEnd?.();
       };
       root.addEventListener('click', this.click);
+      this.editOutput = e => {
+        const field = e.target, key = field.dataset.output;
+        if (!key) return;
+        const value = key === 'linked' ? field.checked : key === 'background' ? field.value : field.value.trim() ? Number(field.value) : NaN;
+        if (key === 'background' ? !/^#[0-9a-f]{6}$/i.test(value) : key !== 'linked' && !Number.isFinite(value)) {
+          if (e.type === 'change') this.renderOutput();
+          return;
+        }
+        const next = { ...this.output, [key]: value };
+        if (next.linked && (key === 'width' || key === 'height')) next.width = next.height = value;
+        this.setOutput(next, e.type === 'input' ? field : null);
+      };
+      root.addEventListener('input', this.editOutput); root.addEventListener('change', this.editOutput);
+      this.renderOutput();
       this.onStatus = e => { this.status = e.detail; if (this.status.started && !this.startedAt) this.startedAt = Date.now(); this.render(); };
       this.onLink = () => this.render();
       remote.addEventListener('status', this.onStatus); remote.addEventListener('link', this.onLink);
@@ -114,10 +153,30 @@
       return fade ? `after the layers fade out (${seconds(fade)})` : 'immediately';
     }
     setNumber(number) { this.number = number; this.render(); }
+    setOutput(value, editing = null) {
+      this.output = T.normalizeOutput(value); this.remote.setOutput(this.output); this.renderOutput(editing);
+    }
+    renderOutput(editing = null) {
+      this.root.querySelectorAll('[data-output]').forEach(field => {
+        if (field === editing) return;
+        const value = this.output[field.dataset.output];
+        if (field.type === 'checkbox') field.checked = value; else field.value = value;
+      });
+      const o = this.output;
+      this.ref.outputSummary.textContent = `${o.width}% × ${o.height}% · X ${o.x}% · Y ${o.y}% · ${o.background}`;
+      this.renderOutputSize();
+    }
+    renderOutputSize() {
+      const view = this.status?.viewport;
+      if (!view?.width || !view?.height) { this.ref.outputSize.textContent = 'Waiting for audience dimensions'; return; }
+      const rect = T.outputRect(view.width, view.height, this.output);
+      this.ref.outputSize.textContent = `Picture ${Math.round(rect.width)} × ${Math.round(rect.height)} px · Screen ${view.width} × ${view.height} px`;
+    }
     // Structural updates: scene previews, labels, buttons and the audience link.
     render() {
       const s = this.status, link = this.remote.link, started = link === 'connected' && !!s?.started, r = this.ref;
       const index = s?.started ? (s.pending ?? s.index) : 0, scenes = this.project.scenes, last = scenes.length - 1;
+      this.renderOutputSize();
       // Audience link
       r.audience.dataset.link = link === 'connected' ? (started ? (s.fullscreen ? 'live' : 'windowed') : 'ready') : link;
       r.audienceText.textContent = {
@@ -218,6 +277,7 @@
       cancelAnimationFrame(this.frame);
       this.remote.removeEventListener('status', this.onStatus); this.remote.removeEventListener('link', this.onLink);
       this.root.removeEventListener('click', this.click); this.root.replaceChildren(); this.root.classList.remove('presenter-console');
+      this.root.removeEventListener('input', this.editOutput); this.root.removeEventListener('change', this.editOutput);
     }
   }
   T.PresenterConsole = PresenterConsole;
