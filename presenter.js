@@ -76,6 +76,7 @@
           <button class="pc-button primary" data-pc="next"><span>Next ▶</span><span class="pc-keys"><kbd>→</kbd><kbd>Space</kbd><kbd>PgDn</kbd></span></button>
           <button class="pc-button" data-pc="cancel"><span>Cancel queued</span><span class="pc-keys"><kbd>Backspace</kbd></span></button>
           <button class="pc-button" data-pc="pause"><span data-ref="pauseLabel">Pause</span><span class="pc-keys"><kbd>P</kbd></span></button>
+          <button class="pc-button" data-pc="reset" title="Jump directly to the first scene">Reset</button>
           <span class="pc-jump" data-ref="jump" hidden></span>
         </nav>
         <div class="pc-strip" data-ref="strip" aria-label="Jump directly to a scene">${project.scenes.map((s, i) => `
@@ -92,6 +93,7 @@
         else if (name === 'previous') this.remote.previous();
         else if (name === 'cancel') this.remote.cancelQueue();
         else if (name === 'pause') this.remote.togglePause();
+        else if (name === 'reset') this.remote.jump(0);
         else if (name === 'start') this.remote.start();
         else if (name === 'focus') this.remote.focus();
         else if (name === 'reopen') this.onReopen?.();
@@ -219,6 +221,7 @@
       btn('previous').disabled = !started || s.pending !== null || (index === 0 && s.state === 'idle') || (queued && s.direction < 0);
       btn('cancel').disabled = !queued;
       btn('pause').disabled = !started;
+      btn('reset').disabled = !started;
       r.pauseLabel.textContent = s?.paused ? 'Resume' : 'Pause';
       btn('pause').classList.toggle('active', !!s?.paused);
       r.jump.hidden = !this.number;
