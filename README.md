@@ -4,7 +4,7 @@
 
 Create stories from looping video, still images and camera movements. Traverse is a local-first presentation studio built for concerts, live events, keynotes and immersive visual storytelling. Each scene holds for as long as you need, then moves into the next at your cue.
 
-[Online studio (planned)](http://traverse.dariodumlijan.com/) · [Quick start](#quick-start) · [User guide](docs/guide.md)
+[Launch Traverse Studio](https://traverse.dariodumlijan.com/) · [Quick start](#quick-start) · [User guide](docs/guide.md)
 
 ![Traverse Studio editor showing the Alpine Passage sample, with a scene list, video canvas and transition inspector](docs/images/traverse-cover.jpg)
 
@@ -43,7 +43,7 @@ Try the built-in sample, **The Alpine Passage**, to explore the same tools with 
 
 ## Quick start
 
-Clone the repository and open `index.html` in a modern desktop browser.
+Open the [live studio](https://traverse.dariodumlijan.com/) in a modern desktop browser, or clone the repository and open `index.html` directly from disk.
 
 ```sh
 git clone https://github.com/dariodumlijan/traverse.git
@@ -108,14 +108,12 @@ npm run build            # Generate the static dist/ directory
 
 The GitHub Pages workflow in `.github/workflows/deploy.yml` runs the build and tests, then deploys `dist/`. Run it manually from the Actions tab or push a version tag such as `v1.0.0` or `v1.12.3`.
 
-For the first deployment, select **GitHub Actions** as the publishing source in the repository's **Settings → Pages**. If the `github-pages` environment has deployment restrictions, allow the version tags and any branches used for manual deployments.
-
-The planned public address is [traverse.dariodumlijan.com](http://traverse.dariodumlijan.com/). Configure this custom domain in Pages settings and point its DNS CNAME to `dariodumlijan.github.io`. See [GitHub Pages custom domain setup](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
+Traverse is hosted on GitHub Pages at [traverse.dariodumlijan.com](https://traverse.dariodumlijan.com/). Deployment settings are managed in the repository's **Settings → Pages** and the `github-pages` environment.
 
 Read the [user and developer guide](docs/guide.md) for the full workflow, playback details, manifest format, architecture and verification steps.
 
-## Credits and release
+## Credits and license
 
 Traverse Studio is a project by [Dario Dumlijan](https://dariodumlijan.com/). The built-in Alpine Passage demo uses a [photograph from Unsplash](https://images.unsplash.com/photo-1470770841072-f978cf4d019e), bundled locally for offline use.
 
-Licensing details will accompany the planned open-source release.
+Traverse Studio is open source under the [MIT License](LICENSE.md).

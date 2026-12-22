@@ -6,7 +6,7 @@ This guide covers authoring, presenting, portable files, media preparation and d
 
 ## Open the studio
 
-Open **index.html** directly in a modern desktop browser. This also works with the internet disconnected. No installation or build is needed; the generated export sources are included.
+Open the [live studio](https://traverse.dariodumlijan.com/) or open **index.html** directly in a modern desktop browser. Opening the local file also works with the internet disconnected. No installation or build is needed; the generated export sources are included.
 
 For development, Node 18 or newer can serve the same files:
 

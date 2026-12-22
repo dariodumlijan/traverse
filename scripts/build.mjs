@@ -17,6 +17,6 @@ for(const name of await readdir(path.join(root,'assets'))){if(/^(idle-\d+\.mp4|t
 await writeFile(path.join(root,'demo-media.js'),`// Loaded only when saving sample media from file://. Imported media never needs this.\nwindow.TraverseDemoMedia=${JSON.stringify(samples)};\n`);
 if(process.argv.includes('--dist')){
   const dist=path.join(root,'dist');await rm(dist,{recursive:true,force:true});await mkdir(dist,{recursive:true});
-  for(const name of ['index.html','styles.css','playback.css','presenter.css','presenter.js','player.html','player-style.css','player-ui.js','project.js','example-project.json','core','app.js','runtime-source.js','demo-media.js','assets','README.md','docs'])await cp(path.join(root,name),path.join(dist,name),{recursive:true});
+  for(const name of ['index.html','styles.css','playback.css','presenter.css','presenter.js','player.html','player-style.css','player-ui.js','project.js','example-project.json','core','app.js','runtime-source.js','demo-media.js','assets','README.md','LICENSE.md','docs'])await cp(path.join(root,name),path.join(dist,name),{recursive:true});
 }
 console.log(`Prepared offline export runtime and ${Object.keys(samples).length} bundled sample files${process.argv.includes('--dist')?'; dist/ is ready':''}.`);
